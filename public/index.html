@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Doubles Tennis Scoreboard</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
+    .container { max-width: 600px; margin: auto; }
+    .card { background: #1e293b; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); }
+    h2, h3 { margin-top: 0; color: #38bdf8; }
+    table { width: 100%; border-collapse: collapse; text-align: center; font-size: 1.1rem; }
+    th, td { padding: 10px 6px; border-bottom: 1px solid #334155; }
+    .team-name { text-align: left; font-weight: bold; }
+    .points { font-size: 1.4rem; font-weight: 800; color: #facc15; }
+    .status { font-size: 0.9rem; color: #94a3b8; text-align: center; margin-top: 8px; }
+    
+    /* Prediction Bar */
+    .prob-bar { display: flex; height: 24px; border-radius: 12px; overflow: hidden; background: #334155; margin: 12px 0; font-size: 0.85rem; font-weight: bold; }
+    .prob-a { background: #10b981; display: flex; align-items: center; justify-content: center; transition: width 0.3s; }
+    .prob-b { background: #3b82f6; display: flex; align-items: center; justify-content: center; transition: width 0.3s; }
+    .btn-group { display: flex; gap: 10px; }
+    button { flex: 1; padding: 12px; border: none; border-radius: 8px; font-weight: bold; cursor: pointer; font-size: 1rem; }
+    .btn-a { background: #10b981; color: #fff; }
+    .btn-b { background: #3b82f6; color: #fff; }
+    .btn-warn { background: #f59e0b; color: #000; }
+    .btn-danger { background: #ef4444; color: #fff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    
+    /* Admin Inputs */
+    input { width: 48%; padding: 8px; margin-bottom: 8px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; box-sizing: border-box; }
+    .history-item { border-bottom: 1px solid #334155; padding: 8px 0; font-size: 0.9rem; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <!-- LIVE SCOREBOARD -->
+  <div class="card">
+    <h2>🎾 Live Doubles Match</h2>
+    <table>
+      <thead>
+        <tr>
+          <th class="team-name">Team</th>
+          <th>Sets</th>
+          <th>Games</th>
+          <th>Points</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="team-name" id="nameA">Player 1 & Player 2</td>
+          <td id="setsA">-</td>
+          <td id="gamesA">0</td>
+          <td class="points" id="ptsA">0</td>
+        </tr>
+        <tr>
+          <td class="team-name" id="nameB">Player 3 & Player 4</td>
+          <td id="setsB">-</td>
+          <td id="gamesB">0</td>
+          <td class="points" id="ptsB">0</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="status" id="lastEvent">Waiting for match...</div>
+  </div>
+
+  <!-- AUDIENCE PREDICTIONS -->
+  <div class="card">
+    <h3>📊 Audience Winner Prediction</h3>
+    <div class="prob-bar">
+      <div class="prob-a" id="barA" style="width: 50%">50%</div>
+      <div class="prob-b" id="barB" style="width: 50%">50%</div>
+    </div>
+    <div class="btn-group">
+      <button class="btn-a" id="voteBtnA" onclick="castVote('a')">Vote Team A</button>
+      <button class="btn-b" id="voteBtnB" onclick="castVote('b')">Vote Team B</button>
+    </div>
+    <div class="status" id="voteStatus">Tap to predict the winner!</div>
+  </div>
+
+  <!-- UMPIRE / ADMIN PANEL -->
+  <div class="card">
+    <button style="background:#334155; color:#fff; width:100%;" onclick="toggleAdmin()">⚙️ Umpire Score Controls</button>
+    <div id="adminPanel" class="hidden" style="margin-top: 14px;">
+      <input type="password" id="adminPin" placeholder="Umpire PIN (default: 1234)" style="width:100%;" />
+      
+      <h4>Score Point</h4>
+      <div class="btn-group">
+        <button class="btn-a" onclick="sendPoint('a')">+ Point Team A</button>
+        <button class="btn-b" onclick="sendPoint('b')">+ Point Team B</button>
+      </div>
+
+      <h4 style="margin-top:14px;">Game & Match Controls</h4>
+      <div class="btn-group">
+        <button class="btn-warn" onclick="resetGame()">Reset Game (0-0)</button>
+        <button class="btn-danger" onclick="saveMatch('a')">Save (A Won)</button>
+        <button class="btn-danger" onclick="saveMatch('b')">Save (B Won)</button>
+      </div>
+
+      <h4 style="margin-top:14px;">New Doubles Match Setup</h4>
+      <input type="text" id="a1" placeholder="Team A - Player 1" />
+      <input type="text" id="a2" placeholder="Team A - Player 2" />
+      <input type="text" id="b1" placeholder="Team B - Player 1" />
+      <input type="text" id="b2" placeholder="Team B - Player 2" />
+      <button style="background:#38bdf8; color:#000; width:100%;" onclick="startNewMatch()">Start New Match</button>
+    </div>
+  </div>
+
+  <!-- MATCH HISTORY -->
+  <div class="card">
+    <h3>📜 Past Match Results</h3>
+    <div id="historyList">No matches recorded yet.</div>
+  </div>
+
+</div>
+
+<script>
+  const socket = io();
+  let currentMatchId = '';
+
+  socket.on('stateUpdate', (state) => {
+    currentMatchId = state.matchId;
+
+    // Update Team Names & Scores
+    const labelA = `${state.teamA.p1} & ${state.teamA.p2}`;
+    const labelB = `${state.teamB.p1} & ${state.teamB.p2}`;
+    document.getElementById('nameA').innerText = labelA;
+    document.getElementById('nameB').innerText = labelB;
+    document.getElementById('voteBtnA').innerText = `Vote ${state.teamA.p1}/${state.teamA.p2}`;
+    document.getElementById('voteBtnB').innerText = `Vote ${state.teamB.p1}/${state.teamB.p2}`;
+
+    document.getElementById('setsA').innerText = state.sets.map(s => s.a).join(' ') || '-';
+    document.getElementById('setsB').innerText = state.sets.map(s => s.b).join(' ') || '-';
+    document.getElementById('gamesA').innerText = state.games.a;
+    document.getElementById('gamesB').innerText = state.games.b;
+    document.getElementById('ptsA').innerText = state.displayPoints.a;
+    document.getElementById('ptsB').innerText = state.displayPoints.b;
+    document.getElementById('lastEvent').innerText = state.lastEvent;
+
+    // Update Prediction Bar
+    const total = state.votes.a + state.votes.b;
+    const pctA = total === 0 ? 50 : Math.round((state.votes.a / total) * 100);
+    const pctB = total === 0 ? 50 : 100 - pctA;
+    document.getElementById('barA').style.width = pctA + '%';
+    document.getElementById('barA').innerText = `${pctA}% (${state.votes.a})`;
+    document.getElementById('barB').style.width = pctB + '%';
+    document.getElementById('barB').innerText = `${pctB}% (${state.votes.b})`;
+
+    // Lock voting if user already voted for this match
+    const voted = localStorage.getItem('voted_' + currentMatchId);
+    document.getElementById('voteBtnA').disabled = !!voted;
+    document.getElementById('voteBtnB').disabled = !!voted;
+    document.getElementById('voteStatus').innerText = voted ? 'Your prediction is locked in!' : `Total votes: ${total}`;
+
+    // Render Past Matches
+    const histDiv = document.getElementById('historyList');
+    if (state.history.length > 0) {
+      histDiv.innerHTML = state.history.map(m => `
+        <div class="history-item">
+          <strong>${m.teamA}</strong> vs <strong>${m.teamB}</strong><br/>
+          Score: <span style="color:#facc15">${m.score}</span> | Winner: <span style="color:#10b981">${m.winner}</span><br/>
+          <small style="color:#94a3b8">${m.date}</small>
+        </div>
+      `).join('');
+    }
+  });
+
+  function castVote(team) {
+    if (localStorage.getItem('voted_' + currentMatchId)) return;
+    socket.emit('vote', { team, matchId: currentMatchId });
+    localStorage.setItem('voted_' + currentMatchId, team);
+  }
+
+  function toggleAdmin() {
+    document.getElementById('adminPanel').classList.toggle('hidden');
+  }
+
+  function getPin() {
+    return document.getElementById('adminPin').value;
+  }
+
+  function sendPoint(team) {
+    socket.emit('point', { pin: getPin(), team });
+  }
+
+  function resetGame() {
+    socket.emit('resetGame', { pin: getPin() });
+  }
+
+  function saveMatch(winner) {
+    if (confirm('Archive this match score and reset the board?')) {
+      socket.emit('saveAndResetMatch', { pin: getPin(), winner });
+    }
+  }
+
+  function startNewMatch() {
+    const teamA = {
+      p1: document.getElementById('a1').value || 'Player 1',
+      p2: document.getElementById('a2').value || 'Player 2'
+    };
+    const teamB = {
+      p1: document.getElementById('b1').value || 'Player 3',
+      p2: document.getElementById('b2').value || 'Player 4'
+    };
+    socket.emit('newMatch', { pin: getPin(), teamA, teamB });
+  }
+</script>
+</body>
+</html>
+
