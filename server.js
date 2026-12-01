@@ -92,7 +92,7 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id);
   const { teamIdx } = req.body;
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
-  const c = rows[0];
+  const c = rows.at(0);
 
   const stack = Array.isArray(c.history_stack) ? c.history_stack : [];
   stack.push({
@@ -106,26 +106,24 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   const other = teamIdx === 0 ? 1 : 0;
 
   if (c.is_tiebreak) {
-    // 7-Point Tiebreak: numeric points, first to 7 with 2-point lead
     c.pts[teamIdx]++;
     if (c.pts[teamIdx] >= 7 && c.pts[teamIdx] - c.pts[other] >= 2) {
       c.sets[teamIdx]++;
-      c.games =;
-      c.pts =;
+      c.games = Array.of(0, 0);
+      c.pts = Array.of(0, 0);
       c.is_tiebreak = false;
     }
   } else {
-    // Standard Game Scoring
     let pA = c.pts[teamIdx], pB = c.pts[other];
 
     const winGame = () => {
-      c.pts =;
+      c.pts = Array.of(0, 0);
       c.games[teamIdx]++;
       if (c.games[teamIdx] >= 6 && c.games[teamIdx] - c.games[other] >= 2) {
         c.sets[teamIdx]++;
-        c.games =;
-      } else if (c.games[0] === 6 && c.games[1] === 6) {
-        c.is_tiebreak = true; // Trigger 7-pt tiebreak automatically at 6-6
+        c.games = Array.of(0, 0);
+      } else if (c.games.at(0) === 6 && c.games.at(1) === 6) {
+        c.is_tiebreak = true;
       }
     };
 
@@ -148,7 +146,7 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
 app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
-  const c = rows[0];
+  const c = rows.at(0);
 
   const stack = Array.isArray(c.history_stack) ? c.history_stack : [];
   stack.push({
@@ -161,7 +159,7 @@ app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
   const nextMode = !c.is_tiebreak;
   await pool.query(
     'UPDATE courts SET is_tiebreak=$1, pts=$2, history_stack=$3 WHERE id=$4',
-    [nextMode, [0, 0], JSON.stringify(stack), courtId]
+    [nextMode, Array.of(0, 0), JSON.stringify(stack), courtId]
   );
   await broadcastState();
   res.sendStatus(200);
@@ -171,7 +169,7 @@ app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
 app.post('/api/courts/:id/undo', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
-  const c = rows[0];
+  const c = rows.at(0);
   const stack = Array.isArray(c.history_stack) ? c.history_stack : [];
   if (stack.length === 0) return res.status(400).json({ error: 'Nothing to undo' });
 
@@ -212,10 +210,10 @@ app.post('/api/courts/:id/names', requirePin, async (req, res) => {
 app.post('/api/courts/:id/save', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
-  const c = rows[0];
+  const c = rows.at(0);
   await pool.query(
     'INSERT INTO match_history (court_id, team1_names, team2_names, final_sets, final_games) VALUES ($1,$2,$3,$4,$5)',
-    [courtId, `${c.t1p1} & ${c.t1p2}`, `${c.t2p1} & ${c.t2p2}`, `${c.sets[0]}-${c.sets[1]}`, `${c.games[0]}-${c.games[1]}`]
+    [courtId, `${c.t1p1} & ${c.t1p2}`, `${c.t2p1} & ${c.t2p2}`, `${c.sets.at(0)}-${c.sets.at(1)}`, `${c.games.at(0)}-${c.games.at(1)}`]
   );
   await broadcastState();
   res.sendStatus(200);
@@ -235,7 +233,13 @@ app.post('/api/courts/:id/predict', async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 initDB().then(() => {
-  server.listen(PORT, () => console.log(`Server live on port ${PORT}`));
+  server.listen(PORT,'0.0.0.0', () => 
+console.log(`Server live on port ${PORT}`));
 }).catch(err => console.error('DB Init Error:', err));
-EOF
+
+/*
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`3-Court Tennis Scoreboard running on port ${PORT}`);
+});*/
 
