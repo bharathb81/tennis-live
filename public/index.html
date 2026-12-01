@@ -92,21 +92,21 @@
       text-align: center;
       user-select: none;
     }
-    .game-box.clickable {
+    .points { color: var(--accent); font-weight: bold; }
+    .points.tb-active { color: var(--tb); }
+    .points.clickable {
       cursor: pointer;
       border: 1px solid #334155;
       transition: transform 0.12s, border-color 0.15s, background 0.15s;
     }
-    .game-box.clickable:hover {
+    .points.clickable:hover {
       border-color: var(--accent);
       background: #16243b;
       transform: translateY(-1px);
     }
-    .game-box.clickable:active {
+    .points.clickable:active {
       transform: translateY(0);
     }
-    .points { color: var(--accent); font-weight: bold; }
-    .points.tb-active { color: var(--tb); }
     .score-controls {
       margin-top: 14px;
       padding-top: 14px;
@@ -333,7 +333,6 @@
           return;
         }
       } catch {
-        // Fallback if testing static/offline without backend endpoint
         if (pin !== '1234') {
           alert('Invalid Admin PIN');
           return;
@@ -407,33 +406,17 @@
     }
     */
 
-    window.handleGameBoxClick = async (id, teamIdx) => {
-      if (!isAdmin) {
-        openPinModal();
-        return;
-      }
-      const court = latestCourts.find(c => c.id === id);
-      if (!court) return;
-
+    function applyPointLocally(court, teamIdx) {
       const prevSets = [...court.sets];
       const prevGames = [...court.games];
       const prevPts = [...court.pts];
       const prevTiebreak = Boolean(court.is_tiebreak);
 
       const other = teamIdx === 0 ? 1 : 0;
-      const nextSets = [...prevSets];
-      const nextGames = [...prevGames];
-      let nextTiebreak = prevTiebreak;
-
-      nextGames[teamIdx]++;
-      if (nextGames[teamIdx] >= 6 && nextGames[teamIdx] - nextGames[other] >= 2) {
-        nextSets[teamIdx]++;
-        nextGames[0] = 0;
-        nextGames[1] = 0;
-        nextTiebreak = false;
-      } else if (nextGames[0] === 6 && nextGames[1] === 6) {
-        nextTiebreak = true;
-      }
+      const sets = [...prevSets];
+      const games = [...prevGames];
+      const pts = [...prevPts];
+      let isTiebreak = prevTiebreak;
 
       const stack = Array.isArray(court.history_stack) ? [...court.history_stack] : [];
       stack.push({
@@ -444,26 +427,73 @@
       });
       if (stack.length > 30) stack.shift();
 
-      // Optimistic update so click always reflects immediately
-      court.sets = nextSets;
-      court.games = nextGames;
-      court.pts = [0, 0];
-      court.is_tiebreak = nextTiebreak;
+      if (isTiebreak) {
+        pts[teamIdx]++;
+        if (pts[teamIdx] >= 7 && pts[teamIdx] - pts[other] >= 2) {
+          sets[teamIdx]++;
+          games[0] = 0;
+          games[1] = 0;
+          pts[0] = 0;
+          pts[1] = 0;
+          isTiebreak = false;
+        }
+      } else {
+        const pA = pts[teamIdx];
+        const pB = pts[other];
+        const winGame = () => {
+          pts[0] = 0;
+          pts[1] = 0;
+          games[teamIdx]++;
+          if (games[teamIdx] >= 6 && games[teamIdx] - games[other] >= 2) {
+            sets[teamIdx]++;
+            games[0] = 0;
+            games[1] = 0;
+          } else if (games[0] === 6 && games[1] === 6) {
+            isTiebreak = true;
+          }
+        };
+
+        if (pA === 3 && pB < 3) winGame();
+        else if (pA === 3 && pB === 3) pts[teamIdx] = 4;
+        else if (pA === 3 && pB === 4) pts[other] = 3;
+        else if (pA === 4) winGame();
+        else pts[teamIdx]++;
+      }
+
+      court.sets = sets;
+      court.games = games;
+      court.pts = pts;
+      court.is_tiebreak = isTiebreak;
       court.history_stack = stack;
+    }
+
+    window.handlePointBoxClick = async (id, teamIdx) => {
+      if (!isAdmin) {
+        openPinModal();
+        return;
+      }
+      const court = latestCourts.find(c => c.id === id);
+      if (!court) return;
+
+      const snapshot = {
+        sets: [...court.sets],
+        games: [...court.games],
+        pts: [...court.pts],
+        is_tiebreak: Boolean(court.is_tiebreak),
+        history_stack: Array.isArray(court.history_stack) ? [...court.history_stack] : []
+      };
+
+      applyPointLocally(court, teamIdx);
       renderCourts();
 
-      const ok = await api(`/api/courts/${id}/game`, {
-        teamIdx,
-        sets: nextSets,
-        games: nextGames,
-        pts: [0, 0],
-        is_tiebreak: nextTiebreak,
-        history_stack: stack
-      });
-
+      const ok = await api(`/api/courts/${id}/point`, { teamIdx });
       if (!ok) {
-        // Fallback to /point endpoint if /game isn't registered on server yet
-        await api(`/api/courts/${id}/point`, { teamIdx });
+        court.sets = snapshot.sets;
+        court.games = snapshot.games;
+        court.pts = snapshot.pts;
+        court.is_tiebreak = snapshot.is_tiebreak;
+        court.history_stack = snapshot.history_stack;
+        renderCourts();
       }
     };
 
@@ -537,8 +567,8 @@
         const avgB = 100 - avgA;
         const pt1Display = c.is_tiebreak ? c.pts[0] : (POINT_SEQ[c.pts[0]] ?? c.pts[0]);
         const pt2Display = c.is_tiebreak ? c.pts[1] : (POINT_SEQ[c.pts[1]] ?? c.pts[1]);
-        const gameBoxClass = isAdmin ? 'score-box game-box clickable' : 'score-box game-box';
-        const gameBoxTitle = isAdmin ? 'Click to update Games' : 'Admin login required to update Games';
+        const pointBoxClass = isAdmin ? 'score-box points clickable' : 'score-box points';
+        const pointBoxTitle = isAdmin ? 'Click to add +1 point' : 'Points';
 
         return `
           <div class="card">
@@ -554,8 +584,8 @@
               <div class="team-names">${c.t1p1} / ${c.t1p2}</div>
               <div class="scores">
                 <div class="score-box" title="Sets">${c.sets[0]}</div>
-                <div class="${gameBoxClass}" onclick="handleGameBoxClick(${c.id}, 0)" title="${gameBoxTitle}">${c.games[0]}</div>
-                <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt1Display}</div>
+                <div class="score-box" title="Games">${c.games[0]}</div>
+                <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" onclick="handlePointBoxClick(${c.id}, 0)" title="${pointBoxTitle}">${pt1Display}</div>
               </div>
             </div>
 
@@ -563,8 +593,8 @@
               <div class="team-names">${c.t2p1} / ${c.t2p2}</div>
               <div class="scores">
                 <div class="score-box" title="Sets">${c.sets[1]}</div>
-                <div class="${gameBoxClass}" onclick="handleGameBoxClick(${c.id}, 1)" title="${gameBoxTitle}">${c.games[1]}</div>
-                <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt2Display}</div>
+                <div class="score-box" title="Games">${c.games[1]}</div>
+                <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" onclick="handlePointBoxClick(${c.id}, 1)" title="${pointBoxTitle}">${pt2Display}</div>
               </div>
             </div>
 
@@ -588,31 +618,31 @@
                   <button class="secondary-btn" onclick="resetPlayerNames(${c.id})">Reset Player Names</button>
                 </div>
               </div>
-            ` : ''}
-
-            <div class="pred-box">
-              <div style="display:flex; justify-content:space-between;">
-                <span>Team 1 Prob: <strong>${avgA}%</strong></span>
-                <span>Team 2: <strong>${avgB}%</strong> (${cPreds.length} votes)</span>
+            ` : `
+              <div class="pred-box">
+                <div style="display:flex; justify-content:space-between;">
+                  <span>Team 1 Prob: <strong>${avgA}%</strong></span>
+                  <span>Team 2: <strong>${avgB}%</strong> (${cPreds.length} votes)</span>
+                </div>
+                <div class="bar-bg"><div class="bar-fill" style="width:${avgA}%"></div></div>
+                <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
+                  <input type="text" id="pred-name-${c.id}" placeholder="Your Name" style="width:105px;">
+                  <input type="range" id="pred-slider-${c.id}" min="0" max="100" value="50" style="flex:1;" oninput="document.getElementById('sval-${c.id}').innerText = this.value + '%'">
+                  <span id="sval-${c.id}" style="min-width:36px; align-self:center;">50%</span>
+                  <button onclick="submitPrediction(${c.id})">Vote</button>
+                </div>
+                <div class="pred-list">
+                  ${cPreds.length === 0
+                    ? '<div>No individual predictions yet.</div>'
+                    : cPreds.map(p => `
+                      <div class="pred-entry">
+                        <span><strong>${p.predictor_name}</strong></span>
+                        <span>T1: ${p.team1_prob}% | T2: ${100 - p.team1_prob}%</span>
+                      </div>
+                    `).join('')}
+                </div>
               </div>
-              <div class="bar-bg"><div class="bar-fill" style="width:${avgA}%"></div></div>
-              <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
-                <input type="text" id="pred-name-${c.id}" placeholder="Your Name" style="width:105px;">
-                <input type="range" id="pred-slider-${c.id}" min="0" max="100" value="50" style="flex:1;" oninput="document.getElementById('sval-${c.id}').innerText = this.value + '%'">
-                <span id="sval-${c.id}" style="min-width:36px; align-self:center;">50%</span>
-                <button onclick="submitPrediction(${c.id})">Vote</button>
-              </div>
-              <div class="pred-list">
-                ${cPreds.length === 0
-                  ? '<div>No individual predictions yet.</div>'
-                  : cPreds.map(p => `
-                    <div class="pred-entry">
-                      <span><strong>${p.predictor_name}</strong></span>
-                      <span>T1: ${p.team1_prob}% | T2: ${100 - p.team1_prob}%</span>
-                    </div>
-                  `).join('')}
-              </div>
-            </div>
+            `}
           </div>
         `;
       }).join('');
