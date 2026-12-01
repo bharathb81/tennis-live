@@ -4,7 +4,6 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>3-Court Live Tennis Scoreboard</title>
-  <script src="/socket.io/socket.io.js"></script>
   <style>
     :root {
       --bg: #0f172a;
@@ -15,22 +14,20 @@
       --muted: #94a3b8;
     }
     body {
-      font-family: system-ui, sans-serif;
+      font-family: system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--text);
       margin: 0;
       padding: 16px;
     }
     h1, h2 { text-align: center; }
-    .top-bar {
+    .toolbar {
       max-width: 1250px;
       margin: 0 auto 18px;
       display: flex;
       justify-content: flex-end;
-      align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      font-size: 0.9rem;
     }
     .grid {
       display: grid;
@@ -68,6 +65,7 @@
       align-items: center;
       margin: 10px 0;
       font-size: 1.05rem;
+      gap: 8px;
     }
     .team-names { flex: 1; font-weight: 600; }
     .scores { display: flex; gap: 8px; font-family: monospace; font-size: 1.3rem; }
@@ -75,17 +73,17 @@
       background: #0f172a;
       padding: 6px 10px;
       border-radius: 6px;
-      min-width: 26px;
+      min-width: 28px;
       text-align: center;
     }
     .points { color: var(--accent); font-weight: bold; }
     .points.tb-active { color: var(--tb); }
-    .score-controls {
+    .controls-box {
       margin-top: 14px;
       padding-top: 14px;
       border-top: 1px dashed #475569;
     }
-    input[type="text"], input[type="password"] {
+    input[type="text"] {
       padding: 7px;
       border-radius: 5px;
       border: 1px solid #475569;
@@ -112,10 +110,12 @@
       font-weight: 600;
       margin: 3px 2px;
     }
+    button:hover { opacity: 0.92; }
     button.point-btn { background: var(--accent); color: #064e3b; }
     button.warn-btn { background: #f59e0b; color: #451a03; }
     button.tb-btn { background: #8b5cf6; color: white; }
     button.danger-btn { background: #ef4444; }
+    button.secondary-btn { background: #475569; color: #f8fafc; }
     .pred-box {
       background: #0f172a;
       padding: 12px;
@@ -161,13 +161,11 @@
 <body>
   <h1>🎾 Live 3-Court Tennis Scoreboard</h1>
 
-  <div class="top-bar">
-    <label for="pin-input" style="color:var(--muted);">PIN (if enabled):</label>
-    <input type="password" id="pin-input" placeholder="1234" style="width:95px;" value="1234">
-    <button onclick="savePin()">Set PIN</button>
+  <div class="toolbar">
+    <button class="secondary-btn" onclick="resetAllCourts()">Reset All 3 Courts</button>
   </div>
 
-  <div class="grid" id="courts-container">Loading live scores...</div>
+  <div class="grid" id="courts-container"></div>
 
   <div class="history">
     <h2>📜 Saved Match History</h2>
@@ -175,353 +173,195 @@
   </div>
 
   <script>
-    const socket = io();
-    const POINT_SEQ = ["0", "15", "30", "40", "AD"];
-    let adminPin = sessionStorage.getItem('adminPin') || '1234';
-    document.getElementById('pin-input').value = adminPin;
+    const STORAGE_KEY = 'tennis_scoreboard_static_v1';
+    const POINT_SEQ = ['0', '15', '30', '40', 'AD'];
 
-    window.savePin = () => {
-      adminPin = document.getElementById('pin-input').value.trim();
-      sessionStorage.setItem('adminPin', adminPin);
-      alert('PIN updated for scorekeeper requests');
+    function defaultState() {
+      return {
+        courts: [1, 2, 3].map(id => ({
+          id,
+          t1p1: 'Player 1A',
+          t1p2: 'Player 1B',
+          t2p1: 'Player 2A',
+          t2p2: 'Player 2B',
+          sets: [0, 0],
+          games: [0, 0],
+          pts: [0, 0],
+          is_tiebreak: false,
+          history_stack: []
+        })),
+        predictions: [],
+        history: []
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed.courts) || parsed.courts.length !== 3) return defaultState();
+        return {
+          courts: parsed.courts,
+          predictions: Array.isArray(parsed.predictions) ? parsed.predictions : [],
+          history: Array.isArray(parsed.history) ? parsed.history : []
+        };
+      } catch {
+        return defaultState();
+      }
+    }
+
+    let state = loadState();
+
+    function saveAndRender() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      render();
+    }
+
+    function pushUndo(c) {
+      c.history_stack = Array.isArray(c.history_stack) ? c.history_stack : [];
+      c.history_stack.push({
+        sets: [...c.sets],
+        games: [...c.games],
+        pts: [...c.pts],
+        is_tiebreak: Boolean(c.is_tiebreak)
+      });
+      if (c.history_stack.length > 30) c.history_stack.shift();
+    }
+
+    window.addPoint = (id, teamIdx) => {
+      const c = state.courts.find(court => court.id === id);
+      if (!c) return;
+      pushUndo(c);
+
+      const other = teamIdx === 0 ? 1 : 0;
+
+      if (c.is_tiebreak) {
+        c.pts[teamIdx]++;
+        if (c.pts[teamIdx] >= 7 && c.pts[teamIdx] - c.pts[other] >= 2) {
+          c.sets[teamIdx]++;
+          c.games = [0, 0];
+          c.pts = [0, 0];
+          c.is_tiebreak = false;
+        }
+      } else {
+        const pA = c.pts[teamIdx];
+        const pB = c.pts[other];
+
+        const winGame = () => {
+          c.pts = [0, 0];
+          c.games[teamIdx]++;
+          if (c.games[teamIdx] >= 6 && c.games[teamIdx] - c.games[other] >= 2) {
+            c.sets[teamIdx]++;
+            c.games = [0, 0];
+          } else if (c.games[0] === 6 && c.games[1] === 6) {
+            c.is_tiebreak = true;
+          }
+        };
+
+        if (pA === 3 && pB < 3) winGame();
+        else if (pA === 3 && pB === 3) c.pts[teamIdx] = 4;
+        else if (pA === 3 && pB === 4) c.pts[other] = 3;
+        else if (pA === 4) winGame();
+        else c.pts[teamIdx]++;
+      }
+
+      saveAndRender();
     };
 
-    async function api(url, body = {}, needsPin = true) {
-      const headers = { 'Content-Type': 'application/json' };
-      if (needsPin && adminPin) headers['x-admin-pin'] = adminPin;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body)
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        alert(err.error || `Request failed (${res.status})`); } }  window.addPoint = (id, teamIdx) => api(`/api/courts/${id}/point`, { teamIdx });
-    window.toggleTiebreak = (id) => api(`/api/courts/${id}/tiebreak`); window.undoPoint = (id) => api(`/api/courts/${id}/undo`);
+    window.toggleTiebreak = (id) => {
+      const c = state.courts.find(court => court.id === id);
+      if (!c) return;
+      pushUndo(c);
+      c.is_tiebreak = !c.is_tiebreak;
+      c.pts = [0, 0];
+      saveAndRender();
+    };
+
+    window.undoPoint = (id) => {
+      const c = state.courts.find(court => court.id === id);
+      if (!c || !Array.isArray(c.history_stack) || c.history_stack.length === 0) return;
+      const prev = c.history_stack.pop();
+      c.sets = [...prev.sets];
+      c.games = [...prev.games];
+      c.pts = [...prev.pts];
+      c.is_tiebreak = Boolean(prev.is_tiebreak);
+      saveAndRender();
+    };
+
     window.resetCourt = (id) => {
-      if (confirm(`Reset all scores and predictions on Court ${id}?`)) { api(`/api/courts/${id}/reset`);
-      }
-    };
-    window.saveMatch = (id) => {
-      api(`/api/courts/${id}/save`).then(() => alert(`Court ${id} match saved!`));
-    };
-    window.updateNames = (id) => {
-      api(`/api/courts/${id}/names`, { t1p1: document.getElementById(`c${id}-t1p1`).value,
-        t1p2: document.getElementById(`c${id}-t1p2`).value, t2p1: document.getElementById(`c${id}-t2p1`).value,
-        t2p2: document.getElementById(`c${id}-t2p2`).value }); }; window.submitPrediction = (id) => { const nameEl = document.getElementById(`pred-name-${id}`);
-      const probEl = document.getElementById(`pred-slider-${id}`); api( `/api/courts/${id}/predict`,
-        {
-          predictor_name: nameEl.value.trim() || 'Anonymous',
-          team1_prob: probEl.value
-        },
-        false
-      );
-      nameEl.value = '';
+      if (!confirm(`Reset score and predictions on Court ${id}?`)) return;
+      const c = state.courts.find(court => court.id === id);
+      if (!c) return;
+      c.sets = [0, 0];
+      c.games = [0, 0];
+      c.pts = [0, 0];
+      c.is_tiebreak = false;
+      c.history_stack = [];
+      state.predictions = state.predictions.filter(p => p.court_id !== id);
+      saveAndRender();
     };
 
-    socket.on('state_update', ({ courts, predictions, history }) => {
-      const container = document.getElementById('courts-container');
-      container.innerHTML = courts.map(c => {
-        const cPreds = predictions.filter(p => p.court_id === c.id);
-        const avgA = cPreds.length
-          ? Math.round(cPreds.reduce((s, p) => s + p.team1_prob, 0) / cPreds.length)
-          : 50;
-        const avgB = 100 - avgA;
-        const pt1Display = c.is_tiebreak ? c.pts[0] : POINT_SEQ[c.pts[0]];
-        const pt2Display = c.is_tiebreak ? c.pts[1] : POINT_SEQ[c.pts[1]];
-
-        return `
-          <div class="card">
-            <div class="court-header">
-              <div>
-                <strong>COURT ${c.id}</strong>${c.is_tiebreak ? '<span class="tb-badge">7-PT TIEBREAK</span>' : ''}
-              </div>
-              <span style="font-size:0.8rem; color:var(--accent);">● LIVE</span>
-            </div>
-
-            <div class="team-row">
-              <div class="team-names">${c.t1p1} /${c.t1p2}</div>
-              <div class="scores">
-                <div class="score-box" title="Sets">${c.sets[0]}</div>
-                <div class="score-box" title="Games">${c.games[0]}</div>
-                <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt1Display}</div>
-              </div>
-            </div>
-
-            <div class="team-row">
-              <div class="team-names">${c.t2p1} /${c.t2p2}</div>
-              <div class="scores">
-                <div class="score-box" title="Sets">${c.sets[1]}</div>
-                <div class="score-box" title="Games">${c.games[1]}</div>
-                <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt2Display}</div>
-              </div>
-            </div>
-
-            <div class="score-controls">
-              <div>
-                <button class="point-btn" onclick="addPoint(${c.id}, 0)">+1 Team 1</button>
-                <button class="point-btn" onclick="addPoint(${c.id}, 1)">+1 Team 2</button>
-                <button class="warn-btn" onclick="undoPoint(${c.id})">↩ Undo</button>
-                <button class="tb-btn" onclick="toggleTiebreak(${c.id})">${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}</button>
-                <button onclick="saveMatch(${c.id})">Save Match</button>
-                <button class="danger-btn" onclick="resetCourt(${c.id})">Reset Score</button>
-              </div>
-
-              <div class="name-inputs">
-                <input type="text" id="c${c.id}-t1p1" placeholder="T1 Player 1" value="${c.t1p1 || ''}">
-                <input type="text" id="c${c.id}-t1p2" placeholder="T1 Player 2" value="${c.t1p2 || ''}">
-                <input type="text" id="c${c.id}-t2p1" placeholder="T2 Player 1" value="${c.t2p1 || ''}">
-                <input type="text" id="c${c.id}-t2p2" placeholder="T2 Player 2" value="${c.t2p2 || ''}">
-              </div>
-              <button onclick="updateNames(${c.id})">Update Player Names</button>
-            </div>
-
-            <div class="pred-box">
-            <!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>3-Court Live Tennis Scoreboard</title>
-  <script src="/socket.io/socket.io.js"></script>
-  <style>
-    :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --accent: #10b981;
-      --tb: #f59e0b;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-    }
-    body {
-      font-family: system-ui, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      margin: 0;
-      padding: 16px;
-    }
-    h1, h2 { text-align: center; }
-    .top-bar {
-      max-width: 1250px;
-      margin: 0 auto 18px;
-      display: flex;
-      justify-content: flex-end;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      font-size: 0.9rem;
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
-      gap: 18px;
-      max-width: 1250px;
-      margin: 0 auto;
-    }
-    .card {
-      background: var(--card);
-      border-radius: 12px;
-      padding: 18px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    }
-    .court-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid #334155;
-      padding-bottom: 8px;
-      margin-bottom: 12px;
-    }
-    .tb-badge {
-      background: var(--tb);
-      color: #451a03;
-      font-size: 0.72rem;
-      font-weight: 800;
-      padding: 2px 7px;
-      border-radius: 4px;
-      margin-left: 6px;
-    }
-    .team-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin: 10px 0;
-      font-size: 1.05rem;
-    }
-    .team-names { flex: 1; font-weight: 600; }
-    .scores { display: flex; gap: 8px; font-family: monospace; font-size: 1.3rem; }
-    .score-box {
-      background: #0f172a;
-      padding: 6px 10px;
-      border-radius: 6px;
-      min-width: 26px;
-      text-align: center;
-    }
-    .points { color: var(--accent); font-weight: bold; }
-    .points.tb-active { color: var(--tb); }
-    .score-controls {
-      margin-top: 14px;
-      padding-top: 14px;
-      border-top: 1px dashed #475569;
-    }
-    input[type="text"], input[type="password"] {
-      padding: 7px;
-      border-radius: 5px;
-      border: 1px solid #475569;
-      background: #0f172a;
-      color: white;
-    }
-    .name-inputs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 10px;
-    }
-    .name-inputs input {
-      width: calc(50% - 3px);
-      box-sizing: border-box;
-    }
-    button {
-      background: #3b82f6;
-      color: white;
-      border: none;
-      padding: 8px 11px;
-      border-radius: 6px;
-      cursor: pointer;
-      font-weight: 600;
-      margin: 3px 2px;
-    }
-    button.point-btn { background: var(--accent); color: #064e3b; }
-    button.warn-btn { background: #f59e0b; color: #451a03; }
-    button.tb-btn { background: #8b5cf6; color: white; }
-    button.danger-btn { background: #ef4444; }
-    .pred-box {
-      background: #0f172a;
-      padding: 12px;
-      border-radius: 8px;
-      margin-top: 14px;
-      font-size: 0.9rem;
-    }
-    .bar-bg {
-      background: #334155;
-      height: 10px;
-      border-radius: 5px;
-      overflow: hidden;
-      margin: 8px 0;
-    }
-    .bar-fill {
-      background: var(--accent);
-      height: 100%;
-      transition: width 0.3s;
-    }
-    .pred-list {
-      max-height: 90px;
-      overflow-y: auto;
-      margin-top: 8px;
-      border-top: 1px solid #1e293b;
-      padding-top: 6px;
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
-    .pred-entry { display: flex; justify-content: space-between; padding: 2px 0; }
-    .history { max-width: 1250px; margin: 35px auto 0; }
-    .history-item {
-      background: var(--card);
-      padding: 12px 16px;
-      border-radius: 8px;
-      margin-bottom: 8px;
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-  </style>
-</head>
-<body>
-  <h1>🎾 Live 3-Court Tennis Scoreboard</h1>
-
-  <div class="top-bar">
-    <label for="pin-input" style="color:var(--muted);">PIN (if enabled):</label>
-    <input type="password" id="pin-input" placeholder="1234" style="width:95px;" value="1234">
-    <button onclick="savePin()">Set PIN</button>
-  </div>
-
-  <div class="grid" id="courts-container">Loading live scores...</div>
-
-  <div class="history">
-    <h2>📜 Saved Match History</h2>
-    <div id="history-list"><p style="color:var(--muted); text-align:center;">No saved matches yet.</p></div>
-  </div>
-
-  <script>
-    const socket = io();
-    const POINT_SEQ = ["0", "15", "30", "40", "AD"];
-    let adminPin = sessionStorage.getItem('adminPin') || '1234';
-    document.getElementById('pin-input').value = adminPin;
-
-    window.savePin = () => {
-      adminPin = document.getElementById('pin-input').value.trim();
-      sessionStorage.setItem('adminPin', adminPin);
-      alert('PIN updated for scorekeeper requests');
-    };
-
-    async function api(url, body = {}, needsPin = true) {
-      const headers = { 'Content-Type': 'application/json' };
-      if (needsPin && adminPin) headers['x-admin-pin'] = adminPin;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body)
+    window.resetAllCourts = () => {
+      if (!confirm('Reset scores and predictions on all 3 courts?')) return;
+      state.courts.forEach(c => {
+        c.sets = [0, 0];
+        c.games = [0, 0];
+        c.pts = [0, 0];
+        c.is_tiebreak = false;
+        c.history_stack = [];
       });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        alert(err.error || `Request failed (${res.status})`);
-      }
-    }
+      state.predictions = [];
+      saveAndRender();
+    };
 
-    window.addPoint = (id, teamIdx) => api(`/api/courts/${id}/point`, { teamIdx });
-    window.toggleTiebreak = (id) => api(`/api/courts/${id}/tiebreak`);
-    window.undoPoint = (id) => api(`/api/courts/${id}/undo`);
-    window.resetCourt = (id) => {
-      if (confirm(`Reset all scores and predictions on Court ${id}?`)) {
-        api(`/api/courts/${id}/reset`);
-      }
-    };
-    window.saveMatch = (id) => {
-      api(`/api/courts/${id}/save`).then(() => alert(`Court ${id} match saved!`));
-    };
     window.updateNames = (id) => {
-      api(`/api/courts/${id}/names`, {
-        t1p1: document.getElementById(`c${id}-t1p1`).value,
-        t1p2: document.getElementById(`c${id}-t1p2`).value,
-        t2p1: document.getElementById(`c${id}-t2p1`).value,
-        t2p2: document.getElementById(`c${id}-t2p2`).value
-      });
+      const c = state.courts.find(court => court.id === id);
+      if (!c) return;
+      c.t1p1 = document.getElementById(`c${id}-t1p1`).value.trim() || 'Player 1A';
+      c.t1p2 = document.getElementById(`c${id}-t1p2`).value.trim() || 'Player 1B';
+      c.t2p1 = document.getElementById(`c${id}-t2p1`).value.trim() || 'Player 2A';
+      c.t2p2 = document.getElementById(`c${id}-t2p2`).value.trim() || 'Player 2B';
+      saveAndRender();
     };
+
+    window.saveMatch = (id) => {
+      const c = state.courts.find(court => court.id === id);
+      if (!c) return;
+      state.history.unshift({
+        court_id: c.id,
+        team1_names: `${c.t1p1} & ${c.t1p2}`,
+        team2_names: `${c.t2p1} & ${c.t2p2}`,
+        final_sets: `${c.sets[0]}-${c.sets[1]}`,
+        final_games: `${c.games[0]}-${c.games[1]}`
+      });
+      saveAndRender();
+      alert(`Court ${id} match saved to history!`);
+    };
+
     window.submitPrediction = (id) => {
       const nameEl = document.getElementById(`pred-name-${id}`);
       const probEl = document.getElementById(`pred-slider-${id}`);
-      api(
-        `/api/courts/${id}/predict`,
-        {
-          predictor_name: nameEl.value.trim() || 'Anonymous',
-          team1_prob: probEl.value
-        },
-        false
-      );
+      state.predictions.unshift({
+        court_id: id,
+        predictor_name: nameEl.value.trim() || 'Anonymous',
+        team1_prob: parseInt(probEl.value, 10)
+      });
       nameEl.value = '';
+      saveAndRender();
     };
 
-    socket.on('state_update', ({ courts, predictions, history }) => {
+    function render() {
       const container = document.getElementById('courts-container');
-      container.innerHTML = courts.map(c => {
-        const cPreds = predictions.filter(p => p.court_id === c.id);
+      container.innerHTML = state.courts.map(c => {
+        const cPreds = state.predictions.filter(p => p.court_id === c.id);
         const avgA = cPreds.length
-          ? Math.round(cPreds.reduce((s, p) => s + p.team1_prob, 0) / cPreds.length)
+          ? Math.round(cPreds.reduce((sum, p) => sum + p.team1_prob, 0) / cPreds.length)
           : 50;
         const avgB = 100 - avgA;
-        const pt1Display = c.is_tiebreak ? c.pts[0] : POINT_SEQ[c.pts[0]];
-        const pt2Display = c.is_tiebreak ? c.pts[1] : POINT_SEQ[c.pts[1]];
+
+        const pt1Display = c.is_tiebreak ? c.pts[0] : (POINT_SEQ[c.pts[0]] ?? c.pts[0]);
+        const pt2Display = c.is_tiebreak ? c.pts[1] : (POINT_SEQ[c.pts[1]] ?? c.pts[1]);
 
         return `
           <div class="card">
@@ -530,7 +370,7 @@
                 <strong>COURT ${c.id}</strong>
                 ${c.is_tiebreak ? '<span class="tb-badge">7-PT TIEBREAK</span>' : ''}
               </div>
-              <span style="font-size:0.8rem; color:var(--accent);">● LIVE</span>
+              <span style="font-size:0.8rem; color:var(--accent);">● STATIC LIVE</span>
             </div>
 
             <div class="team-row">
@@ -551,7 +391,7 @@
               </div>
             </div>
 
-            <div class="score-controls">
+            <div class="controls-box">
               <div>
                 <button class="point-btn" onclick="addPoint(${c.id}, 0)">+1 Team 1</button>
                 <button class="point-btn" onclick="addPoint(${c.id}, 1)">+1 Team 2</button>
@@ -598,8 +438,8 @@
       }).join('');
 
       const hContainer = document.getElementById('history-list');
-      if (Array.isArray(history) && history.length > 0) {
-        hContainer.innerHTML = history.map(m => `
+      if (state.history.length > 0) {
+        hContainer.innerHTML = state.history.map(m => `
           <div class="history-item">
             <span><strong>Court ${m.court_id}:</strong> ${m.team1_names} vs ${m.team2_names}</span>
             <span><strong>Sets:</strong> ${m.final_sets} | <strong>Games:</strong> ${m.final_games}</span>
@@ -608,7 +448,9 @@
       } else {
         hContainer.innerHTML = '<p style="color:var(--muted); text-align:center;">No saved matches yet.</p>';
       }
-    });
+    }
+
+    render();
   </script>
 </body>
 </html>
