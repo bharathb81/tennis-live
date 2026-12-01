@@ -238,4 +238,3 @@ const PORT = process.env.PORT || 3000;
 initDB().then(() => {
   server.listen(PORT, () => console.log(`Server live on port ${PORT}`));
 }).catch(err => console.error('DB Init Error:', err));
-EOF
