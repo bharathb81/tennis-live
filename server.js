@@ -115,20 +115,19 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   c.pts = [0, 0];
   c.is_tiebreak = false;
     }
-  } else {
+  
+   else {
     // Standard Game Scoring
     let pA = c.pts[teamIdx], pB = c.pts[other];
-
     const winGame = () => {
-    const winGame = () => {
-  c.pts = [0, 0];
-  c.games[teamIdx]++;
-  if (c.games[teamIdx] >= 6 && c.games[teamIdx] - c.games[other] >= 2) {
-    c.sets[teamIdx]++;
-    c.games = [0, 0];
-  } else if (c.games[0] === 6 && c.games[1] === 6) {
-    c.is_tiebreak = true; // Trigger 7-pt tiebreak automatically at 6-6
-  }
+      c.pts = [0, 0];
+      c.games[teamIdx]++;
+      if (c.games[teamIdx] >= 6 && c.games[teamIdx] - c.games[other] >= 2) {
+        c.sets[teamIdx]++;
+        c.games = [0, 0];
+      } else if (c.games[0] === 6 && c.games[1] === 6) {
+        c.is_tiebreak = true; // Trigger 7-pt tiebreak automatically at 6-6
+      }
     };
 
     if (pA === 3 && pB < 3) winGame();
