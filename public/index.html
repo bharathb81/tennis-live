@@ -145,6 +145,7 @@
       color: var(--muted);
     }
     .pred-entry { display: flex; justify-content: space-between; padding: 2px 0; }
+    /* Match history styles commented out for now
     .history { max-width: 1250px; margin: 35px auto 0; }
     .history-meta {
       margin-top: 12px;
@@ -160,6 +161,7 @@
       color: var(--tb);
       font-weight: 700;
     }
+    */
   </style>
 </head>
 <body>
@@ -173,10 +175,12 @@
 
   <div class="grid" id="courts-container">Loading live scores...</div>
 
+  <!-- Match history section commented out for now
   <div class="history">
     <h2>📜 Saved Match History</h2>
     <div id="history-list" class="grid"><p style="color:var(--muted); text-align:center; grid-column: 1 / -1;">No saved matches yet.</p></div>
   </div>
+  -->
 
   <script>
     const socket = io();
@@ -205,6 +209,7 @@
       }
     }
 
+    /* Match history helpers commented out for now
     function getTiebreakScoreText(court) {
       if (!court || !Array.isArray(court.pts)) return '0-0 (None)';
       const hasTbPoints = court.pts[0] > 0 || court.pts[1] > 0;
@@ -219,6 +224,13 @@
       return '0-0 (None)';
     }
 
+    function splitPairScore(val, fallback = ['0', '0']) {
+      if (!val || typeof val !== 'string') return fallback;
+      const parts = val.split('-');
+      return parts.length === 2 ? [parts[0].trim(), parts[1].trim()] : fallback;
+    }
+    */
+
     window.addPoint = (id, teamIdx) => api(`/api/courts/${id}/point`, { teamIdx });
     window.toggleTiebreak = (id) => api(`/api/courts/${id}/tiebreak`);
     window.undoPoint = (id) => api(`/api/courts/${id}/undo`);
@@ -228,12 +240,7 @@
       }
     };
     window.saveMatch = (id) => {
-      const court = latestCourts.find(c => c.id === id);
-      const tbScore = getTiebreakScoreText(court);
-      api(`/api/courts/${id}/save`, {
-        tiebreak_score: tbScore,
-        final_games: court ? `${court.games[0]}-${court.games[1]}` : '0-0'
-      }).then(() => alert(`Court ${id} match saved!`));
+      api(`/api/courts/${id}/save`).then(() => alert(`Court ${id} match saved!`));
     };
     window.updateNames = (id) => {
       api(`/api/courts/${id}/names`, {
@@ -257,13 +264,7 @@
       nameEl.value = '';
     };
 
-    function splitPairScore(val, fallback = ['0', '0']) {
-      if (!val || typeof val !== 'string') return fallback;
-      const parts = val.split('-');
-      return parts.length === 2 ? [parts[0].trim(), parts[1].trim()] : fallback;
-    }
-
-    socket.on('state_update', ({ courts, predictions, history }) => {
+    socket.on('state_update', ({ courts, predictions }) => {
       latestCourts = Array.isArray(courts) ? courts : [];
       const container = document.getElementById('courts-container');
       container.innerHTML = latestCourts.map(c => {
@@ -349,6 +350,7 @@
         `;
       }).join('');
 
+      /* Match history rendering commented out for now
       const hContainer = document.getElementById('history-list');
       if (Array.isArray(history) && history.length > 0) {
         hContainer.innerHTML = history.map(m => {
@@ -395,6 +397,7 @@
       } else {
         hContainer.innerHTML = '<p style="color:var(--muted); text-align:center; grid-column: 1 / -1;">No saved matches yet.</p>';
       }
+      */
     });
   </script>
 </body>
