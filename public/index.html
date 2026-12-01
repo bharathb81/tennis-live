@@ -78,6 +78,19 @@
       min-width: 26px;
       text-align: center;
     }
+    .game-box {
+      cursor: pointer;
+      border: 1px solid #334155;
+      transition: transform 0.12s, border-color 0.15s, background 0.15s;
+    }
+    .game-box:hover {
+      border-color: var(--accent);
+      background: #16243b;
+      transform: translateY(-1px);
+    }
+    .game-box:active {
+      transform: translateY(0);
+    }
     .points { color: var(--accent); font-weight: bold; }
     .points.tb-active { color: var(--tb); }
     .score-controls {
@@ -102,6 +115,9 @@
       width: calc(50% - 3px);
       box-sizing: border-box;
     }
+    .name-actions {
+      margin-top: 6px;
+    }
     button {
       background: #3b82f6;
       color: white;
@@ -112,10 +128,10 @@
       font-weight: 600;
       margin: 3px 2px;
     }
-    button.point-btn { background: var(--accent); color: #064e3b; }
     button.warn-btn { background: #f59e0b; color: #451a03; }
     button.tb-btn { background: #8b5cf6; color: white; }
     button.danger-btn { background: #ef4444; }
+    button.secondary-btn { background: #475569; color: #f8fafc; }
     .pred-box {
       background: #0f172a;
       padding: 12px;
@@ -231,7 +247,50 @@
     }
     */
 
-    window.addPoint = (id, teamIdx) => api(`/api/courts/${id}/point`, { teamIdx });
+    window.incrementGame = async (id, teamIdx) => {
+      const court = latestCourts.find(c => c.id === id);
+      if (!court) return;
+
+      const other = teamIdx === 0 ? 1 : 0;
+      const nextSets = [...court.sets];
+      const nextGames = [...court.games];
+      let nextTiebreak = Boolean(court.is_tiebreak);
+
+      nextGames[teamIdx]++;
+      if (nextGames[teamIdx] >= 6 && nextGames[teamIdx] - nextGames[other] >= 2) {
+        nextSets[teamIdx]++;
+        nextGames[0] = 0;
+        nextGames[1] = 0;
+        nextTiebreak = false;
+      } else if (nextGames[0] === 6 && nextGames[1] === 6) {
+        nextTiebreak = true;
+      }
+
+      const stack = Array.isArray(court.history_stack) ? [...court.history_stack] : [];
+      stack.push({
+        sets: [...court.sets],
+        games: [...court.games],
+        pts: [...court.pts],
+        is_tiebreak: Boolean(court.is_tiebreak)
+      });
+      if (stack.length > 30) stack.shift();
+
+      court.sets = nextSets;
+      court.games = nextGames;
+      court.pts = [0, 0];
+      court.is_tiebreak = nextTiebreak;
+      court.history_stack = stack;
+
+      await api(`/api/courts/${id}/game`, {
+        teamIdx,
+        sets: nextSets,
+        games: nextGames,
+        pts: [0, 0],
+        is_tiebreak: nextTiebreak,
+        history_stack: stack
+      });
+    };
+
     window.toggleTiebreak = (id) => api(`/api/courts/${id}/tiebreak`);
     window.undoPoint = (id) => api(`/api/courts/${id}/undo`);
     window.resetCourt = (id) => {
@@ -248,6 +307,18 @@
         t1p2: document.getElementById(`c${id}-t1p2`).value,
         t2p1: document.getElementById(`c${id}-t2p1`).value,
         t2p2: document.getElementById(`c${id}-t2p2`).value
+      });
+    };
+    window.resetPlayerNames = (id) => {
+      document.getElementById(`c${id}-t1p1`).value = '';
+      document.getElementById(`c${id}-t1p2`).value = '';
+      document.getElementById(`c${id}-t2p1`).value = '';
+      document.getElementById(`c${id}-t2p2`).value = '';
+      api(`/api/courts/${id}/names`, {
+        t1p1: '',
+        t1p2: '',
+        t2p1: '',
+        t2p2: ''
       });
     };
     window.submitPrediction = (id) => {
@@ -290,7 +361,7 @@
               <div class="team-names">${c.t1p1} / ${c.t1p2}</div>
               <div class="scores">
                 <div class="score-box" title="Sets">${c.sets[0]}</div>
-                <div class="score-box" title="Games">${c.games[0]}</div>
+                <div class="score-box game-box" onclick="incrementGame(${c.id}, 0)" title="Click to update Team 1 Games">${c.games[0]}</div>
                 <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt1Display}</div>
               </div>
             </div>
@@ -299,15 +370,13 @@
               <div class="team-names">${c.t2p1} / ${c.t2p2}</div>
               <div class="scores">
                 <div class="score-box" title="Sets">${c.sets[1]}</div>
-                <div class="score-box" title="Games">${c.games[1]}</div>
+                <div class="score-box game-box" onclick="incrementGame(${c.id}, 1)" title="Click to update Team 2 Games">${c.games[1]}</div>
                 <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt2Display}</div>
               </div>
             </div>
 
             <div class="score-controls">
               <div>
-                <button class="point-btn" onclick="addPoint(${c.id}, 0)">+1 Team 1</button>
-                <button class="point-btn" onclick="addPoint(${c.id}, 1)">+1 Team 2</button>
                 <button class="warn-btn" onclick="undoPoint(${c.id})">↩ Undo</button>
                 <button class="tb-btn" onclick="toggleTiebreak(${c.id})">${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}</button>
                 <button onclick="saveMatch(${c.id})">Save Match</button>
@@ -320,7 +389,10 @@
                 <input type="text" id="c${c.id}-t2p1" placeholder="T2 Player 1" value="${c.t2p1 || ''}">
                 <input type="text" id="c${c.id}-t2p2" placeholder="T2 Player 2" value="${c.t2p2 || ''}">
               </div>
-              <button onclick="updateNames(${c.id})">Update Player Names</button>
+              <div class="name-actions">
+                <button onclick="updateNames(${c.id})">Update Player Names</button>
+                <button class="secondary-btn" onclick="resetPlayerNames(${c.id})">Reset Player Names</button>
+              </div>
             </div>
 
             <div class="pred-box">
