@@ -25,7 +25,8 @@
     .admin-only { display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed #475569; }
     body.is-unlocked .admin-only { display: block; }
     input[type="text"], input[type="password"] { padding: 7px; border-radius: 5px; border: 1px solid #475569; background: #0f172a; color: white; }
-    .name-inputs input { width: 45%; margin-bottom: 6px; }
+    .name-inputs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .name-inputs input { width: calc(50% - 3px); box-sizing: border-box; }
     button { background: #3b82f6; color: white; border: none; padding: 8px 11px; border-radius: 6px; cursor: pointer; font-weight: 600; margin: 3px 2px; }
     button.point-btn { background: var(--accent); color: #064e3b; }
     button.warn-btn { background: #f59e0b; color: #451a03; }
@@ -198,25 +199,34 @@
                 <button class="point-btn" onclick="addPoint(${c.id}, 0)">+1 Team 1</button>
                 <button class="point-btn" onclick="addPoint(${c.id}, 1)">+1 Team 2</button>
                 <button class="warn-btn" onclick="undoPoint(${c.id})">↩ Undo</button>
+                <button class="tb-btn" onclick="toggleTiebreak(${c.id})">${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}</button>
+                <button onclick="saveMatch(${c.id})">Save Match</button>
+                <button class="danger-btn" onclick="resetCourt(${c.id})">Reset Score</button>
+              </div>
+              <div class="name-inputs">
+                <input type="text" id="c${c.id}-t1p1" placeholder="T1 Player 1" value="${c.t1p1 || ''}">
+                <input type="text" id="c${c.id}-t1p2" placeholder="T1 Player 2" value="${c.t1p2 || ''}">
+                <input type="text" id="c${c.id}-t2p1" placeholder="T2 Player 1" value="${c.t2p1 || ''}">
+                <input type="text" id="c${c.id}-t2p2" placeholder="T2 Player 2" value="${c.t2p2 || ''}">
+              </div>
+              <button onclick="updateNames(${c.id})">Update Player Names</button>
+            </div>
+          </div>
+        `;
+      }).join('');
 
-
-
-
-
-${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}
-        }).join('');   Save Match
-Reset Score
-
-
-
-
-
-
-Update Player Names
-`;
-}).join('');
-const hContainer = document.getElementById('history-list');
-if (history.length > 0) {
-hContainer.innerHTML = history.map(m => <div class="history-item"> <span><strong>Court ${m.court_id}:</strong> ${m.team1_names} vs ${m.team2_names}</span> <span><strong>Sets:</strong> ${m.final_sets} | <strong>Games:</strong> ${m.final_games}</span> </div>).join('');
-}
-});
+      const hContainer = document.getElementById('history-list');
+      if (Array.isArray(history) && history.length > 0) {
+        hContainer.innerHTML = history.map(m => `
+          <div class="history-item">
+            <span><strong>Court ${m.court_id}:</strong> ${m.team1_names} vs ${m.team2_names}</span>
+            <span><strong>Sets:</strong> ${m.final_sets} | <strong>Games:</strong> ${m.final_games}</span>
+          </div>
+        `).join('');
+      } else {
+        hContainer.innerHTML = '<p style="color:var(--muted); text-align:center;">No saved matches yet.</p>';
+      }
+    });
+  </script>
+</body>
+</html>
