@@ -28,9 +28,22 @@
       display: flex;
       justify-content: flex-end;
       align-items: center;
-      gap: 8px;
+      gap: 10px;
       flex-wrap: wrap;
       font-size: 0.9rem;
+    }
+    .status-pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: #334155;
+      color: #cbd5e1;
+    }
+    .status-pill.admin-active {
+      background: rgba(16, 185, 129, 0.2);
+      color: var(--accent);
+      border: 1px solid var(--accent);
     }
     .grid {
       display: grid;
@@ -77,18 +90,19 @@
       border-radius: 6px;
       min-width: 26px;
       text-align: center;
+      user-select: none;
     }
-    .game-box {
+    .game-box.clickable {
       cursor: pointer;
       border: 1px solid #334155;
       transition: transform 0.12s, border-color 0.15s, background 0.15s;
     }
-    .game-box:hover {
+    .game-box.clickable:hover {
       border-color: var(--accent);
       background: #16243b;
       transform: translateY(-1px);
     }
-    .game-box:active {
+    .game-box.clickable:active {
       transform: translateY(0);
     }
     .points { color: var(--accent); font-weight: bold; }
@@ -128,10 +142,54 @@
       font-weight: 600;
       margin: 3px 2px;
     }
+    button:hover { opacity: 0.92; }
     button.warn-btn { background: #f59e0b; color: #451a03; }
     button.tb-btn { background: #8b5cf6; color: white; }
     button.danger-btn { background: #ef4444; }
     button.secondary-btn { background: #475569; color: #f8fafc; }
+
+    /* Modal dialog for Admin Login */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.75);
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 16px;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+    .modal-card {
+      background: var(--card);
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 20px;
+      width: 100%;
+      max-width: 340px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    }
+    .modal-card h3 {
+      margin: 0 0 8px;
+    }
+    .modal-card p {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+    .modal-card input[type="password"] {
+      width: 100%;
+      box-sizing: border-box;
+      margin-bottom: 12px;
+    }
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
     .pred-box {
       background: #0f172a;
       padding: 12px;
@@ -184,9 +242,27 @@
   <h1>🎾 Live 3-Court Tennis Scoreboard</h1>
 
   <div class="top-bar">
-    <label for="pin-input" style="color:var(--muted);">PIN (if enabled):</label>
-    <input type="password" id="pin-input" placeholder="1234" style="width:95px;" value="1234">
-    <button onclick="savePin()">Set PIN</button>
+    <span id="role-badge" class="status-pill">Viewer Mode (Read-Only)</span>
+    <button id="admin-login-btn" onclick="openPinModal()">Admin Login</button>
+    <button id="admin-logout-btn" class="secondary-btn" onclick="logoutAdmin()" style="display:none;">Logout</button>
+  </div>
+
+  <!-- Admin PIN Dialog -->
+  <div id="pin-modal" class="modal-backdrop" onclick="if (event.target === this) closePinModal()">
+    <div class="modal-card">
+      <h3>🔐 Admin Login</h3>
+      <p>Enter the Admin PIN to enable score &amp; player editing.</p>
+      <input
+        type="password"
+        id="pin-modal-input"
+        placeholder="Enter Admin PIN"
+        onkeydown="if (event.key === 'Enter') submitPinLogin()"
+      >
+      <div class="modal-actions">
+        <button class="secondary-btn" onclick="closePinModal()">Cancel</button>
+        <button onclick="submitPinLogin()">Unlock Edit</button>
+      </div>
+    </div>
   </div>
 
   <div class="grid" id="courts-container">Loading live scores...</div>
@@ -202,27 +278,111 @@
     const socket = io();
     const POINT_SEQ = ["0", "15", "30", "40", "AD"];
     let latestCourts = [];
-    let adminPin = sessionStorage.getItem('adminPin') || '1234';
-    document.getElementById('pin-input').value = adminPin;
+    let latestPredictions = [];
+    let adminPin = sessionStorage.getItem('adminPin') || '';
+    let isAdmin = Boolean(adminPin);
 
-    window.savePin = () => {
-      adminPin = document.getElementById('pin-input').value.trim();
+    function syncAdminUI() {
+      const badge = document.getElementById('role-badge');
+      const loginBtn = document.getElementById('admin-login-btn');
+      const logoutBtn = document.getElementById('admin-logout-btn');
+
+      if (isAdmin) {
+        badge.textContent = 'Admin Mode (Editing Enabled)';
+        badge.classList.add('admin-active');
+        loginBtn.textContent = 'Admin Logged In';
+        logoutBtn.style.display = 'inline-block';
+      } else {
+        badge.textContent = 'Viewer Mode (Read-Only)';
+        badge.classList.remove('admin-active');
+        loginBtn.textContent = 'Admin Login';
+        logoutBtn.style.display = 'none';
+      }
+      renderCourts();
+    }
+
+    window.openPinModal = () => {
+      const modal = document.getElementById('pin-modal');
+      const input = document.getElementById('pin-modal-input');
+      input.value = '';
+      modal.classList.add('open');
+      setTimeout(() => input.focus(), 20);
+    };
+
+    window.closePinModal = () => {
+      document.getElementById('pin-modal').classList.remove('open');
+    };
+
+    window.submitPinLogin = async () => {
+      const pin = document.getElementById('pin-modal-input').value.trim();
+      if (!pin) {
+        alert('Please enter the Admin PIN');
+        return;
+      }
+
+      try {
+        const res = await fetch('/api/verify-pin', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-admin-pin': pin
+          }
+        });
+        if (!res.ok) {
+          alert('Invalid Admin PIN');
+          return;
+        }
+      } catch {
+        // Fallback if testing static/offline without backend endpoint
+        if (pin !== '1234') {
+          alert('Invalid Admin PIN');
+          return;
+        }
+      }
+
+      adminPin = pin;
+      isAdmin = true;
       sessionStorage.setItem('adminPin', adminPin);
-      alert('PIN updated for scorekeeper requests');
+      closePinModal();
+      syncAdminUI();
+    };
+
+    window.logoutAdmin = () => {
+      adminPin = '';
+      isAdmin = false;
+      sessionStorage.removeItem('adminPin');
+      syncAdminUI();
     };
 
     async function api(url, body = {}, needsPin = true) {
+      if (needsPin && !isAdmin) {
+        openPinModal();
+        return false;
+      }
       const headers = { 'Content-Type': 'application/json' };
       if (needsPin && adminPin) headers['x-admin-pin'] = adminPin;
+
       const res = await fetch(url, {
         method: 'POST',
         headers,
         body: JSON.stringify(body)
       });
+
+      if (res.status === 401) {
+        isAdmin = false;
+        adminPin = '';
+        sessionStorage.removeItem('adminPin');
+        syncAdminUI();
+        openPinModal();
+        return false;
+      }
+
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         alert(err.error || `Request failed (${res.status})`);
+        return false;
       }
+      return true;
     }
 
     /* Match history helpers commented out for now
@@ -247,14 +407,23 @@
     }
     */
 
-    window.incrementGame = async (id, teamIdx) => {
+    window.handleGameBoxClick = async (id, teamIdx) => {
+      if (!isAdmin) {
+        openPinModal();
+        return;
+      }
       const court = latestCourts.find(c => c.id === id);
       if (!court) return;
 
+      const prevSets = [...court.sets];
+      const prevGames = [...court.games];
+      const prevPts = [...court.pts];
+      const prevTiebreak = Boolean(court.is_tiebreak);
+
       const other = teamIdx === 0 ? 1 : 0;
-      const nextSets = [...court.sets];
-      const nextGames = [...court.games];
-      let nextTiebreak = Boolean(court.is_tiebreak);
+      const nextSets = [...prevSets];
+      const nextGames = [...prevGames];
+      let nextTiebreak = prevTiebreak;
 
       nextGames[teamIdx]++;
       if (nextGames[teamIdx] >= 6 && nextGames[teamIdx] - nextGames[other] >= 2) {
@@ -268,20 +437,22 @@
 
       const stack = Array.isArray(court.history_stack) ? [...court.history_stack] : [];
       stack.push({
-        sets: [...court.sets],
-        games: [...court.games],
-        pts: [...court.pts],
-        is_tiebreak: Boolean(court.is_tiebreak)
+        sets: prevSets,
+        games: prevGames,
+        pts: prevPts,
+        is_tiebreak: prevTiebreak
       });
       if (stack.length > 30) stack.shift();
 
+      // Optimistic update so click always reflects immediately
       court.sets = nextSets;
       court.games = nextGames;
       court.pts = [0, 0];
       court.is_tiebreak = nextTiebreak;
       court.history_stack = stack;
+      renderCourts();
 
-      await api(`/api/courts/${id}/game`, {
+      const ok = await api(`/api/courts/${id}/game`, {
         teamIdx,
         sets: nextSets,
         games: nextGames,
@@ -289,17 +460,32 @@
         is_tiebreak: nextTiebreak,
         history_stack: stack
       });
+
+      if (!ok) {
+        // Fallback to /point endpoint if /game isn't registered on server yet
+        await api(`/api/courts/${id}/point`, { teamIdx });
+      }
     };
 
     window.toggleTiebreak = (id) => api(`/api/courts/${id}/tiebreak`);
     window.undoPoint = (id) => api(`/api/courts/${id}/undo`);
     window.resetCourt = (id) => {
+      if (!isAdmin) {
+        openPinModal();
+        return;
+      }
       if (confirm(`Reset all scores and predictions on Court ${id}?`)) {
         api(`/api/courts/${id}/reset`);
       }
     };
     window.saveMatch = (id) => {
-      api(`/api/courts/${id}/save`).then(() => alert(`Court ${id} match saved!`));
+      if (!isAdmin) {
+        openPinModal();
+        return;
+      }
+      api(`/api/courts/${id}/save`).then(ok => {
+        if (ok) alert(`Court ${id} match saved!`);
+      });
     };
     window.updateNames = (id) => {
       api(`/api/courts/${id}/names`, {
@@ -310,6 +496,10 @@
       });
     };
     window.resetPlayerNames = (id) => {
+      if (!isAdmin) {
+        openPinModal();
+        return;
+      }
       document.getElementById(`c${id}-t1p1`).value = '';
       document.getElementById(`c${id}-t1p2`).value = '';
       document.getElementById(`c${id}-t2p1`).value = '';
@@ -335,17 +525,20 @@
       nameEl.value = '';
     };
 
-    socket.on('state_update', ({ courts, predictions }) => {
-      latestCourts = Array.isArray(courts) ? courts : [];
+    function renderCourts() {
       const container = document.getElementById('courts-container');
+      if (!Array.isArray(latestCourts) || latestCourts.length === 0) return;
+
       container.innerHTML = latestCourts.map(c => {
-        const cPreds = predictions.filter(p => p.court_id === c.id);
+        const cPreds = latestPredictions.filter(p => p.court_id === c.id);
         const avgA = cPreds.length
           ? Math.round(cPreds.reduce((s, p) => s + p.team1_prob, 0) / cPreds.length)
           : 50;
         const avgB = 100 - avgA;
         const pt1Display = c.is_tiebreak ? c.pts[0] : (POINT_SEQ[c.pts[0]] ?? c.pts[0]);
         const pt2Display = c.is_tiebreak ? c.pts[1] : (POINT_SEQ[c.pts[1]] ?? c.pts[1]);
+        const gameBoxClass = isAdmin ? 'score-box game-box clickable' : 'score-box game-box';
+        const gameBoxTitle = isAdmin ? 'Click to update Games' : 'Admin login required to update Games';
 
         return `
           <div class="card">
@@ -361,7 +554,7 @@
               <div class="team-names">${c.t1p1} / ${c.t1p2}</div>
               <div class="scores">
                 <div class="score-box" title="Sets">${c.sets[0]}</div>
-                <div class="score-box game-box" onclick="incrementGame(${c.id}, 0)" title="Click to update Team 1 Games">${c.games[0]}</div>
+                <div class="${gameBoxClass}" onclick="handleGameBoxClick(${c.id}, 0)" title="${gameBoxTitle}">${c.games[0]}</div>
                 <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt1Display}</div>
               </div>
             </div>
@@ -370,30 +563,32 @@
               <div class="team-names">${c.t2p1} / ${c.t2p2}</div>
               <div class="scores">
                 <div class="score-box" title="Sets">${c.sets[1]}</div>
-                <div class="score-box game-box" onclick="incrementGame(${c.id}, 1)" title="Click to update Team 2 Games">${c.games[1]}</div>
+                <div class="${gameBoxClass}" onclick="handleGameBoxClick(${c.id}, 1)" title="${gameBoxTitle}">${c.games[1]}</div>
                 <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt2Display}</div>
               </div>
             </div>
 
-            <div class="score-controls">
-              <div>
-                <button class="warn-btn" onclick="undoPoint(${c.id})">↩ Undo</button>
-                <button class="tb-btn" onclick="toggleTiebreak(${c.id})">${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}</button>
-                <button onclick="saveMatch(${c.id})">Save Match</button>
-                <button class="danger-btn" onclick="resetCourt(${c.id})">Reset Score</button>
-              </div>
+            ${isAdmin ? `
+              <div class="score-controls">
+                <div>
+                  <button class="warn-btn" onclick="undoPoint(${c.id})">↩ Undo</button>
+                  <button class="tb-btn" onclick="toggleTiebreak(${c.id})">${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}</button>
+                  <button onclick="saveMatch(${c.id})">Save Match</button>
+                  <button class="danger-btn" onclick="resetCourt(${c.id})">Reset Score</button>
+                </div>
 
-              <div class="name-inputs">
-                <input type="text" id="c${c.id}-t1p1" placeholder="T1 Player 1" value="${c.t1p1 || ''}">
-                <input type="text" id="c${c.id}-t1p2" placeholder="T1 Player 2" value="${c.t1p2 || ''}">
-                <input type="text" id="c${c.id}-t2p1" placeholder="T2 Player 1" value="${c.t2p1 || ''}">
-                <input type="text" id="c${c.id}-t2p2" placeholder="T2 Player 2" value="${c.t2p2 || ''}">
+                <div class="name-inputs">
+                  <input type="text" id="c${c.id}-t1p1" placeholder="T1 Player 1" value="${c.t1p1 || ''}">
+                  <input type="text" id="c${c.id}-t1p2" placeholder="T1 Player 2" value="${c.t1p2 || ''}">
+                  <input type="text" id="c${c.id}-t2p1" placeholder="T2 Player 1" value="${c.t2p1 || ''}">
+                  <input type="text" id="c${c.id}-t2p2" placeholder="T2 Player 2" value="${c.t2p2 || ''}">
+                </div>
+                <div class="name-actions">
+                  <button onclick="updateNames(${c.id})">Update Player Names</button>
+                  <button class="secondary-btn" onclick="resetPlayerNames(${c.id})">Reset Player Names</button>
+                </div>
               </div>
-              <div class="name-actions">
-                <button onclick="updateNames(${c.id})">Update Player Names</button>
-                <button class="secondary-btn" onclick="resetPlayerNames(${c.id})">Reset Player Names</button>
-              </div>
-            </div>
+            ` : ''}
 
             <div class="pred-box">
               <div style="display:flex; justify-content:space-between;">
@@ -421,56 +616,15 @@
           </div>
         `;
       }).join('');
+    }
 
-      /* Match history rendering commented out for now
-      const hContainer = document.getElementById('history-list');
-      if (Array.isArray(history) && history.length > 0) {
-        hContainer.innerHTML = history.map(m => {
-          const matchingCourt = latestCourts.find(c => c.id === m.court_id);
-          const setsPair = splitPairScore(m.final_sets);
-          const gamesPair = splitPairScore(m.final_games);
-          const tbRaw = m.tiebreak_score || m.final_tiebreak || (matchingCourt ? getTiebreakScoreText(matchingCourt) : '0-0 (None)');
-          const tbClean = tbRaw.replace(/\s*\(None\)$/i, '');
-          const tbPair = splitPairScore(tbClean, ['0', '0']);
-
-          return `
-            <div class="card">
-              <div class="court-header">
-                <strong>COURT ${m.court_id} — SAVED MATCH</strong>
-                <span class="tb-tag">TB: ${tbRaw}</span>
-              </div>
-
-              <div class="team-row">
-                <div class="team-names">${m.team1_names}</div>
-                <div class="scores">
-                  <div class="score-box" title="Sets">${setsPair[0]}</div>
-                  <div class="score-box" title="Games">${gamesPair[0]}</div>
-                  <div class="score-box points tb-active" title="Tiebreak">${tbPair[0]}</div>
-                </div>
-              </div>
-
-              <div class="team-row">
-                <div class="team-names">${m.team2_names}</div>
-                <div class="scores">
-                  <div class="score-box" title="Sets">${setsPair[1]}</div>
-                  <div class="score-box" title="Games">${gamesPair[1]}</div>
-                  <div class="score-box points tb-active" title="Tiebreak">${tbPair[1]}</div>
-                </div>
-              </div>
-
-              <div class="history-meta">
-                <span><strong>Sets:</strong> ${m.final_sets ?? '0-0'}</span>
-                <span><strong>Games:</strong> ${m.final_games ?? '0-0'}</span>
-                <span class="tb-tag"><strong>Tiebreak:</strong> ${tbRaw}</span>
-              </div>
-            </div>
-          `;
-        }).join('');
-      } else {
-        hContainer.innerHTML = '<p style="color:var(--muted); text-align:center; grid-column: 1 / -1;">No saved matches yet.</p>';
-      }
-      */
+    socket.on('state_update', ({ courts, predictions }) => {
+      latestCourts = Array.isArray(courts) ? courts : [];
+      latestPredictions = Array.isArray(predictions) ? predictions : [];
+      renderCourts();
     });
+
+    syncAdminUI();
   </script>
 </body>
 </html>
