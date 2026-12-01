@@ -1,6 +1,3 @@
-
-
-
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
@@ -108,15 +105,13 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   if (c.is_tiebreak) {
     // 7-Point Tiebreak: numeric points, first to 7 with 2-point lead
     c.pts[teamIdx]++;
-    if (c.pts[teamIdx] >= 7 && c.pts[teamIdx] - c.pts[other] >= 2) 
-    {
-  c.sets[teamIdx]++;
-  c.games = [0, 0];
-  c.pts = [0, 0];
-  c.is_tiebreak = false;
+    if (c.pts[teamIdx] >= 7 && c.pts[teamIdx] - c.pts[other] >= 2) {
+      c.sets[teamIdx]++;
+      c.games = [0, 0];
+      c.pts = [0, 0];
+      c.is_tiebreak = false;
     }
-  
-   else {
+  } else {
     // Standard Game Scoring
     let pA = c.pts[teamIdx], pB = c.pts[other];
     const winGame = () => {
