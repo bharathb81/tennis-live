@@ -1,202 +1,241 @@
+
+
+
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const fs = require('fs');
+const { Pool } = require('pg');
 const path = require('path');
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
-app.use(express.static('public'));
+const ADMIN_PIN = process.env.ADMIN_PIN || '1234';
 
-const HISTORY_FILE = path.join(__dirname, 'history.json');
-const ADMIN_PIN = '1234'; // Change your umpire PIN here
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false
+});
 
-let matchHistory = [];
-if (fs.existsSync(HISTORY_FILE)) {
-  matchHistory = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
-}
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
 
-function createCourt(courtNum) {
-  return {
-    courtNum,
-    matchId: `${courtNum}-${Date.now()}`,
-    teamA: { p1: `C${courtNum} Player 1`, p2: `C${courtNum} Player 2` },
-    teamB: { p1: `C${courtNum} Player 3`, p2: `C${courtNum} Player 4` },
-    sets: [],
-    games: { a: 0, b: 0 },
-    points: { a: 0, b: 0 },
-    votes: { a: 0, b: 0 },
-    lastEvent: `Court ${courtNum} ready`,
-    undoStack: []
-  };
-}
-
-let courts = [createCourt(1), createCourt(2), createCourt(3)];
-
-function saveSnapshot(c) {
-  c.undoStack.push({
-    sets: JSON.parse(JSON.stringify(c.sets)),
-    games: { ...c.games },
-    points: { ...c.points },
-    lastEvent: c.lastEvent
-  });
-  if (c.undoStack.length > 20) c.undoStack.shift();
-}
-
-function formatPoints(pA, pB) {
-  const map = ['0', '15', '30', '40'];
-  if (pA >= 3 && pB >= 3) {
-    if (pA === pB) return { a: '40', b: '40' };
-    return pA > pB ? { a: 'AD', b: '40' } : { a: '40', b: 'AD' };
+function requirePin(req, res, next) {
+  const pin = req.headers['x-admin-pin'];
+  if (pin !== ADMIN_PIN) {
+    return res.status(401).json({ error: 'Invalid Admin PIN' });
   }
-  return { a: map[pA] || '0', b: map[pB] || '0' };
+  next();
 }
 
-function getPublicState() {
-  return {
-    courts: courts.map(c => {
-      const { undoStack, ...publicCourt } = c;
-      return {
-        ...publicCourt,
-        canUndo: undoStack.length > 0,
-        displayPoints: formatPoints(c.points.a, c.points.b)
-      };
-    }),
-    history: matchHistory
-  };
+async function initDB() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS courts (
+      id INT PRIMARY KEY,
+      t1p1 TEXT DEFAULT 'Player 1A',
+      t1p2 TEXT DEFAULT 'Player 1B',
+      t2p1 TEXT DEFAULT 'Player 2A',
+      t2p2 TEXT DEFAULT 'Player 2B',
+      sets INT[] DEFAULT '{0,0}',
+      games INT[] DEFAULT '{0,0}',
+      pts INT[] DEFAULT '{0,0}',
+      is_tiebreak BOOLEAN DEFAULT FALSE,
+      history_stack JSONB DEFAULT '[]'::jsonb
+    );
+    ALTER TABLE courts ADD COLUMN IF NOT EXISTS is_tiebreak BOOLEAN DEFAULT FALSE;
+    INSERT INTO courts (id) VALUES (1), (2), (3) ON CONFLICT DO NOTHING;
+
+    CREATE TABLE IF NOT EXISTS predictions (
+      id SERIAL PRIMARY KEY,
+      court_id INT REFERENCES courts(id) ON DELETE CASCADE,
+      predictor_name TEXT NOT NULL,
+      team1_prob INT CHECK (team1_prob >= 0 AND team1_prob <= 100),
+      created_at TIMESTAMP DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS match_history (
+      id SERIAL PRIMARY KEY,
+      court_id INT,
+      team1_names TEXT,
+      team2_names TEXT,
+      final_sets TEXT,
+      final_games TEXT,
+      saved_at TIMESTAMP DEFAULT NOW()
+    );
+  `);
 }
 
-io.on('connection', (socket) => {
-  socket.emit('stateUpdate', getPublicState());
+async function getFullState() {
+  const [courts, predictions, history] = await Promise.all([
+    pool.query('SELECT * FROM courts ORDER BY id ASC'),
+    pool.query('SELECT * FROM predictions ORDER BY created_at DESC'),
+    pool.query('SELECT * FROM match_history ORDER BY saved_at DESC')
+  ]);
+  return { courts: courts.rows, predictions: predictions.rows, history: history.rows };
+}
 
-  // Audience vote per court
-  socket.on('vote', ({ courtIndex, team, matchId }) => {
-    const c = courts[courtIndex];
-    if (c && matchId === c.matchId && (team === 'a' || team === 'b')) {
-      c.votes[team]++;
-      io.emit('stateUpdate', getPublicState());
+async function broadcastState() {
+  io.emit('state_update', await getFullState());
+}
+
+io.on('connection', async (socket) => {
+  socket.emit('state_update', await getFullState());
+});
+
+app.post('/api/verify-pin', requirePin, (req, res) => {
+  res.json({ ok: true });
+});
+
+// Add Point (+1) with Automatic 7-Point Tiebreak at 6-6
+app.post('/api/courts/:id/point', requirePin, async (req, res) => {
+  const courtId = parseInt(req.params.id);
+  const { teamIdx } = req.body;
+  const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
+  const c = rows[0];
+
+  const stack = Array.isArray(c.history_stack) ? c.history_stack : [];
+  stack.push({
+    sets: [...c.sets],
+    games: [...c.games],
+    pts: [...c.pts],
+    is_tiebreak: c.is_tiebreak
+  });
+  if (stack.length > 30) stack.shift();
+
+  const other = teamIdx === 0 ? 1 : 0;
+
+  if (c.is_tiebreak) {
+    // 7-Point Tiebreak: numeric points, first to 7 with 2-point lead
+    c.pts[teamIdx]++;
+    if (c.pts[teamIdx] >= 7 && c.pts[teamIdx] - c.pts[other] >= 2) {
+      c.sets[teamIdx]++;
+      c.games =;
+      c.pts =;
+      c.is_tiebreak = false;
     }
-  });
+  } else {
+    // Standard Game Scoring
+    let pA = c.pts[teamIdx], pB = c.pts[other];
 
-  // Start new doubles match on a specific court
-  socket.on('newMatch', ({ pin, courtIndex, teamA, teamB }) => {
-    if (pin !== ADMIN_PIN || !courts[courtIndex]) return;
-    const courtNum = courtIndex + 1;
-    courts[courtIndex] = {
-      courtNum,
-      matchId: `${courtNum}-${Date.now()}`,
-      teamA,
-      teamB,
-      sets: [],
-      games: { a: 0, b: 0 },
-      points: { a: 0, b: 0 },
-      votes: { a: 0, b: 0 },
-      lastEvent: 'New match started',
-      undoStack: []
-    };
-    io.emit('stateUpdate', getPublicState());
-  });
-
-  // Add point on a specific court
-  socket.on('point', ({ pin, courtIndex, team }) => {
-    if (pin !== ADMIN_PIN || !courts[courtIndex]) return;
-    const c = courts[courtIndex];
-    saveSnapshot(c);
-
-    const other = team === 'a' ? 'b' : 'a';
-
-    if (c.points.a >= 3 && c.points.b >= 3) {
-      if (c.points[team] === c.points[other]) {
-        c.points[team]++;
-      } else if (c.points[team] > c.points[other]) {
-        winGame(c, team);
-        return;
-      } else {
-        c.points[other]--;
+    const winGame = () => {
+      c.pts =;
+      c.games[teamIdx]++;
+      if (c.games[teamIdx] >= 6 && c.games[teamIdx] - c.games[other] >= 2) {
+        c.sets[teamIdx]++;
+        c.games =;
+      } else if (c.games[0] === 6 && c.games[1] === 6) {
+        c.is_tiebreak = true; // Trigger 7-pt tiebreak automatically at 6-6
       }
-    } else {
-      c.points[team]++;
-      if (c.points[team] >= 4) {
-        winGame(c, team);
-        return;
-      }
-    }
-    c.lastEvent = `Point to Team ${team.toUpperCase()}`;
-    io.emit('stateUpdate', getPublicState());
-  });
-
-  function winGame(c, team) {
-    const other = team === 'a' ? 'b' : 'a';
-    c.points = { a: 0, b: 0 };
-    c.games[team]++;
-    c.lastEvent = `Game to Team ${team.toUpperCase()}`;
-
-    if ((c.games[team] >= 6 && c.games[team] - c.games[other] >= 2) || c.games[team] === 7) {
-      c.sets.push({ a: c.games.a, b: c.games.b });
-      c.games = { a: 0, b: 0 };
-      c.lastEvent = `Set to Team ${team.toUpperCase()}!`;
-    }
-    io.emit('stateUpdate', getPublicState());
-  }
-
-  // Undo last score action on a specific court
-  socket.on('undo', ({ pin, courtIndex }) => {
-    if (pin !== ADMIN_PIN || !courts[courtIndex]) return;
-    const c = courts[courtIndex];
-    if (c.undoStack.length === 0) return;
-
-    const prev = c.undoStack.pop();
-    c.sets = prev.sets;
-    c.games = prev.games;
-    c.points = prev.points;
-    c.lastEvent = 'Undid last point';
-    io.emit('stateUpdate', getPublicState());
-  });
-
-  // Reset current game points on a specific court
-  socket.on('resetGame', ({ pin, courtIndex }) => {
-    if (pin !== ADMIN_PIN || !courts[courtIndex]) return;
-    const c = courts[courtIndex];
-    saveSnapshot(c);
-    c.points = { a: 0, b: 0 };
-    c.lastEvent = 'Current game reset to 0-0';
-    io.emit('stateUpdate', getPublicState());
-  });
-
-  // Save finished match to history & reset that court
-  socket.on('saveAndResetMatch', ({ pin, courtIndex, winner }) => {
-    if (pin !== ADMIN_PIN || !courts[courtIndex]) return;
-    const c = courts[courtIndex];
-    const setScores = c.sets.map(s => `${s.a}-${s.b}`).join(', ');
-    const currentGameStr = (c.games.a > 0 || c.games.b > 0) ? ` (${c.games.a}-${c.games.b})` : '';
-
-    const record = {
-      court: `Court ${c.courtNum}`,
-      date: new Date().toLocaleString(),
-      teamA: `${c.teamA.p1} & ${c.teamA.p2}`,
-      teamB: `${c.teamB.p1} & ${c.teamB.p2}`,
-      score: (setScores + currentGameStr) || '0-0',
-      winner: winner === 'a' ? `${c.teamA.p1} & ${c.teamA.p2}` : `${c.teamB.p1} & ${c.teamB.p2}`
     };
 
-    matchHistory.unshift(record);
-    fs.writeFileSync(HISTORY_FILE, JSON.stringify(matchHistory, null, 2));
+    if (pA === 3 && pB < 3) winGame();
+    else if (pA === 3 && pB === 3) c.pts[teamIdx] = 4;
+    else if (pA === 3 && pB === 4) c.pts[other] = 3;
+    else if (pA === 4) winGame();
+    else c.pts[teamIdx]++;
+  }
 
-    c.sets = [];
-    c.games = { a: 0, b: 0 };
-    c.points = { a: 0, b: 0 };
-    c.votes = { a: 0, b: 0 };
-    c.undoStack = [];
-    c.matchId = `${c.courtNum}-${Date.now()}`;
-    c.lastEvent = 'Match archived & court reset';
-    io.emit('stateUpdate', getPublicState());
+  await pool.query(
+    'UPDATE courts SET sets=$1, games=$2, pts=$3, is_tiebreak=$4, history_stack=$5 WHERE id=$6',
+    [c.sets, c.games, c.pts, c.is_tiebreak, JSON.stringify(stack), courtId]
+  );
+  await broadcastState();
+  res.sendStatus(200);
+});
+
+// Toggle 7-Point Tiebreak Mode Manually
+app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
+  const courtId = parseInt(req.params.id);
+  const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
+  const c = rows[0];
+
+  const stack = Array.isArray(c.history_stack) ? c.history_stack : [];
+  stack.push({
+    sets: [...c.sets],
+    games: [...c.games],
+    pts: [...c.pts],
+    is_tiebreak: c.is_tiebreak
   });
+
+  const nextMode = !c.is_tiebreak;
+  await pool.query(
+    'UPDATE courts SET is_tiebreak=$1, pts=$2, history_stack=$3 WHERE id=$4',
+    [nextMode, [0, 0], JSON.stringify(stack), courtId]
+  );
+  await broadcastState();
+  res.sendStatus(200);
+});
+
+// Undo Last Point or Mode Switch
+app.post('/api/courts/:id/undo', requirePin, async (req, res) => {
+  const courtId = parseInt(req.params.id);
+  const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
+  const c = rows[0];
+  const stack = Array.isArray(c.history_stack) ? c.history_stack : [];
+  if (stack.length === 0) return res.status(400).json({ error: 'Nothing to undo' });
+
+  const prev = stack.pop();
+  await pool.query(
+    'UPDATE courts SET sets=$1, games=$2, pts=$3, is_tiebreak=$4, history_stack=$5 WHERE id=$6',
+    [prev.sets, prev.games, prev.pts, prev.is_tiebreak ?? false, JSON.stringify(stack), courtId]
+  );
+  await broadcastState();
+  res.sendStatus(200);
+});
+
+// Reset Court Score & Predictions
+app.post('/api/courts/:id/reset', requirePin, async (req, res) => {
+  const courtId = parseInt(req.params.id);
+  await pool.query('DELETE FROM predictions WHERE court_id = $1', [courtId]);
+  await pool.query(
+    "UPDATE courts SET sets='{0,0}', games='{0,0}', pts='{0,0}', is_tiebreak=FALSE, history_stack='[]'::jsonb WHERE id=$1",
+    [courtId]
+  );
+  await broadcastState();
+  res.sendStatus(200);
+});
+
+// Update Doubles Player Names
+app.post('/api/courts/:id/names', requirePin, async (req, res) => {
+  const courtId = parseInt(req.params.id);
+  const { t1p1, t1p2, t2p1, t2p2 } = req.body;
+  await pool.query(
+    'UPDATE courts SET t1p1=$1, t1p2=$2, t2p1=$3, t2p2=$4 WHERE id=$5',
+    [t1p1 || 'Player 1A', t1p2 || 'Player 1B', t2p1 || 'Player 2A', t2p2 || 'Player 2B', courtId]
+  );
+  await broadcastState();
+  res.sendStatus(200);
+});
+
+// Save Match to History
+app.post('/api/courts/:id/save', requirePin, async (req, res) => {
+  const courtId = parseInt(req.params.id);
+  const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
+  const c = rows[0];
+  await pool.query(
+    'INSERT INTO match_history (court_id, team1_names, team2_names, final_sets, final_games) VALUES ($1,$2,$3,$4,$5)',
+    [courtId, `${c.t1p1} & ${c.t1p2}`, `${c.t2p1} & ${c.t2p2}`, `${c.sets[0]}-${c.sets[1]}`, `${c.games[0]}-${c.games[1]}`]
+  );
+  await broadcastState();
+  res.sendStatus(200);
+});
+
+// Public Audience Prediction Endpoint
+app.post('/api/courts/:id/predict', async (req, res) => {
+  const courtId = parseInt(req.params.id);
+  const { predictor_name, team1_prob } = req.body;
+  await pool.query(
+    'INSERT INTO predictions (court_id, predictor_name, team1_prob) VALUES ($1, $2, $3)',
+    [courtId, predictor_name || 'Anonymous', parseInt(team1_prob)]
+  );
+  await broadcastState();
+  res.sendStatus(200);
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`3-Court Tennis Scoreboard running on port ${PORT}`);
-});
+initDB().then(() => {
+  server.listen(PORT, () => console.log(`Server live on port ${PORT}`));
+}).catch(err => console.error('DB Init Error:', err));
+EOF
 

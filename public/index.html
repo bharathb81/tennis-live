@@ -1,250 +1,222 @@
+cat << 'EOF' > public/index.html
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>3-Court Live Doubles Tennis</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>3-Court Live Tennis Scoreboard</title>
   <script src="/socket.io/socket.io.js"></script>
   <style>
-    * { box-sizing: border-box; }
-    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 14px; }
-    
-    /* Top Header & Global Umpire Toggle */
-    .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; max-width: 1400px; margin: 0 auto 16px auto; background: #1e293b; padding: 12px 16px; border-radius: 12px; gap: 10px; }
-    .topbar h1 { margin: 0; font-size: 1.3rem; color: #38bdf8; }
-    .pin-bar { display: flex; gap: 8px; align-items: center; }
-    .pin-bar input { padding: 8px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; width: 150px; }
-
-    /* 3-Court Responsive Grid */
-    .courts-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 1400px; margin: 0 auto 20px auto; }
-    @media (max-width: 1024px) { .courts-grid { grid-template-columns: 1fr; } }
-
-    .card { background: #1e293b; border-radius: 12px; padding: 14px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); border-top: 4px solid #38bdf8; }
-    .court-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-    .court-badge { background: #38bdf8; color: #0f172a; font-weight: 800; padding: 4px 10px; border-radius: 6px; font-size: 0.9rem; }
-    .status { font-size: 0.8rem; color: #94a3b8; }
-
-    /* Score Table */
-    table { width: 100%; border-collapse: collapse; text-align: center; font-size: 0.95rem; }
-    th, td { padding: 8px 4px; border-bottom: 1px solid #334155; }
-    .team-name { text-align: left; font-weight: bold; width: 52%; }
-    .points { font-size: 1.3rem; font-weight: 800; color: #facc15; }
-
-    /* Prediction Bar */
-    .pred-box { margin-top: 12px; padding-top: 10px; border-top: 1px solid #334155; }
-    .prob-bar { display: flex; height: 20px; border-radius: 10px; overflow: hidden; background: #334155; margin: 8px 0; font-size: 0.75rem; font-weight: bold; }
-    .prob-a { background: #10b981; display: flex; align-items: center; justify-content: center; transition: width 0.3s; }
-    .prob-b { background: #3b82f6; display: flex; align-items: center; justify-content: center; transition: width 0.3s; }
-
-    /* Buttons & Inputs */
-    .btn-group { display: flex; gap: 6px; margin-top: 6px; }
-    button { flex: 1; padding: 8px 6px; border: none; border-radius: 6px; font-weight: bold; cursor: pointer; font-size: 0.82rem; }
-    .btn-a { background: #10b981; color: #fff; }
-    .btn-b { background: #3b82f6; color: #fff; }
-    .btn-undo { background: #64748b; color: #fff; }
-    .btn-warn { background: #f59e0b; color: #000; }
-    .btn-danger { background: #ef4444; color: #fff; }
-    button:disabled { opacity: 0.4; cursor: not-allowed; }
-
-    /* Admin Panel per Court */
-    .admin-section { margin-top: 12px; padding-top: 10px; border-top: 1px dashed #475569; }
-    .name-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
-    .name-inputs input { width: 100%; padding: 6px; border-radius: 5px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 0.8rem; }
-    .hidden { display: none; }
-
-    /* History Section */
-    .history-card { max-width: 1400px; margin: 0 auto; background: #1e293b; border-radius: 12px; padding: 16px; }
-    .history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; margin-top: 10px; }
-    .history-item { background: #0f172a; padding: 10px; border-radius: 8px; border-left: 3px solid #10b981; font-size: 0.85rem; }
+    :root { --bg: #0f172a; --card: #1e293b; --accent: #10b981; --tb: #f59e0b; --text: #f8fafc; --muted: #94a3b8; }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; }
+    h1, h2 { text-align: center; }
+    .pin-bar { display: none; max-width: 400px; margin: 0 auto 20px; background: var(--card); padding: 12px; border-radius: 10px; text-align: center; border: 1px solid #334155; }
+    body.show-pin-bar .pin-bar { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 18px; max-width: 1250px; margin: 0 auto; }
+    .card { background: var(--card); border-radius: 12px; padding: 18px; box-shadow: 0 4px 12px rgba(0,0,0,0.3); }
+    .court-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 12px; }
+    .tb-badge { background: var(--tb); color: #451a03; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
+    .team-row { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; font-size: 1.05rem; }
+    .team-names { flex: 1; font-weight: 600; }
+    .scores { display: flex; gap: 8px; font-family: monospace; font-size: 1.3rem; }
+    .score-box { background: #0f172a; padding: 6px 10px; border-radius: 6px; min-width: 26px; text-align: center; }
+    .points { color: var(--accent); font-weight: bold; }
+    .points.tb-active { color: var(--tb); }
+    .admin-only { display: none; margin-top: 14px; padding-top: 14px; border-top: 1px dashed #475569; }
+    body.is-unlocked .admin-only { display: block; }
+    input[type="text"], input[type="password"] { padding: 7px; border-radius: 5px; border: 1px solid #475569; background: #0f172a; color: white; }
+    .name-inputs input { width: 45%; margin-bottom: 6px; }
+    button { background: #3b82f6; color: white; border: none; padding: 8px 11px; border-radius: 6px; cursor: pointer; font-weight: 600; margin: 3px 2px; }
+    button.point-btn { background: var(--accent); color: #064e3b; }
+    button.warn-btn { background: #f59e0b; color: #451a03; }
+    button.tb-btn { background: #8b5cf6; color: white; }
+    button.danger-btn { background: #ef4444; }
+    .pred-box { background: #0f172a; padding: 12px; border-radius: 8px; margin-top: 14px; font-size: 0.9rem; }
+    .bar-bg { background: #334155; height: 10px; border-radius: 5px; overflow: hidden; margin: 8px 0; }
+    .bar-fill { background: var(--accent); height: 100%; transition: width 0.3s; }
+    .pred-list { max-height: 90px; overflow-y: auto; margin-top: 8px; border-top: 1px solid #1e293b; padding-top: 6px; font-size: 0.82rem; color: var(--muted); }
+    .pred-entry { display: flex; justify-content: space-between; padding: 2px 0; }
+    .history { max-width: 1250px; margin: 35px auto 0; }
+    .history-item { background: var(--card); padding: 12px 16px; border-radius: 8px; margin-bottom: 8px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
   </style>
 </head>
 <body>
 
-  <!-- TOP BAR -->
-  <div class="topbar">
-    <h1>🎾 Live Doubles Tournament (3 Courts)</h1>
-    <div class="pin-bar">
-      <input type="password" id="globalPin" placeholder="Umpire PIN (1234)" />
-      <button class="btn-undo" onclick="toggleAllAdmin()">⚙️ Toggle Controls</button>
+  <h1>🎾 Live 3-Court Tennis Scoreboard</h1>
+
+  <div class="pin-bar" id="pin-bar">
+    <strong>🔒 Scorekeeper Mode</strong>
+    <div style="margin-top:8px;">
+      <input type="password" id="pin-input" placeholder="Enter Admin PIN" style="width:140px;">
+      <button onclick="unlockAdmin()">Unlock</button>
     </div>
   </div>
 
-  <!-- 3 COURTS CONTAINER -->
-  <div class="courts-grid" id="courtsContainer"></div>
+  <div class="grid" id="courts-container">Loading live scores...</div>
 
-  <!-- PAST MATCH HISTORY -->
-  <div class="history-card">
-    <h3 style="margin:0; color:#38bdf8;">📜 Completed Match Results</h3>
-    <div class="history-grid" id="historyList">No matches recorded yet.</div>
+  <div class="history">
+    <h2>📜 Saved Match History</h2>
+    <div id="history-list"><p style="color:var(--muted); text-align:center;">No saved matches yet.</p></div>
   </div>
 
-<script>
-  const socket = io();
-  let adminVisible = false;
-  let latestCourts = [];
+  <script>
+    const socket = io();
+    const POINT_SEQ = ["0", "15", "30", "40", "AD"];
+    let adminPin = sessionStorage.getItem('adminPin') || '';
 
-  function toggleAllAdmin() {
-    adminVisible = !adminVisible;
-    document.querySelectorAll('.admin-section').forEach(el => {
-      el.classList.toggle('hidden', !adminVisible);
-    });
-  }
-
-  socket.on('stateUpdate', (state) => {
-    latestCourts = state.courts;
-    renderCourts(state.courts);
-    renderHistory(state.history);
-  });
-
-  function renderCourts(courts) {
-    const container = document.getElementById('courtsContainer');
-    
-    if (container.children.length === 0) {
-      container.innerHTML = courts.map((c, idx) => `
-        <div class="card" id="court-card-${idx}">
-          <div class="court-header">
-            <span class="court-badge">COURT ${c.courtNum}</span>
-            <span class="status" id="event-${idx}"></span>
-          </div>
-
-          <table>
-            <thead>
-              <tr>
-                <th class="team-name">Doubles Team</th>
-                <th>Sets</th>
-                <th>Games</th>
-                <th>Pts</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td class="team-name" id="nameA-${idx}"></td>
-                <td id="setsA-${idx}">-</td>
-                <td id="gamesA-${idx}">0</td>
-                <td class="points" id="ptsA-${idx}">0</td>
-              </tr>
-              <tr>
-                <td class="team-name" id="nameB-${idx}"></td>
-                <td id="setsB-${idx}">-</td>
-                <td id="gamesB-${idx}">0</td>
-                <td class="points" id="ptsB-${idx}">0</td>
-              </tr>
-            </tbody>
-          </table>
-
-          <!-- Audience Predictions -->
-          <div class="pred-box">
-            <div style="display:flex; justify-content:space-between; font-size:0.8rem; color:#cbd5e1;">
-              <span>Win Probability</span>
-              <span id="voteCount-${idx}">0 votes</span>
-            </div>
-            <div class="prob-bar">
-              <div class="prob-a" id="barA-${idx}" style="width:50%">50%</div>
-              <div class="prob-b" id="barB-${idx}" style="width:50%">50%</div>
-            </div>
-            <div class="btn-group">
-              <button class="btn-a" id="voteBtnA-${idx}" onclick="castVote(${idx}, 'a')">Vote A</button>
-              <button class="btn-b" id="voteBtnB-${idx}" onclick="castVote(${idx}, 'b')">Vote B</button>
-            </div>
-          </div>
-
-          <!-- Umpire Controls -->
-          <div class="admin-section ${adminVisible ? '' : 'hidden'}">
-            <div class="btn-group">
-              <button class="btn-a" onclick="sendPoint(${idx}, 'a')">+ Pt Team A</button>
-              <button class="btn-b" onclick="sendPoint(${idx}, 'b')">+ Pt Team B</button>
-            </div>
-            <div class="btn-group">
-              <button class="btn-undo" id="undoBtn-${idx}" onclick="undoAction(${idx})">↩ Undo</button>
-              <button class="btn-warn" onclick="resetGame(${idx})">Reset 0-0</button>
-              <button class="btn-danger" onclick="saveMatch(${idx}, 'a')">End A</button>
-              <button class="btn-danger" onclick="saveMatch(${idx}, 'b')">End B</button>
-            </div>
-            <div class="name-inputs">
-              <input type="text" id="in-a1-${idx}" placeholder="Team A Player 1" />
-              <input type="text" id="in-a2-${idx}" placeholder="Team A Player 2" />
-              <input type="text" id="in-b1-${idx}" placeholder="Team B Player 1" />
-              <input type="text" id="in-b2-${idx}" placeholder="Team B Player 2" />
-            </div>
-            <button style="background:#38bdf8; color:#000; width:100%; margin-top:6px;" onclick="startNewMatch(${idx})">
-              Set Players & Start Match
-            </button>
-          </div>
-        </div>
-      `).join('');
+    if (new URLSearchParams(window.location.search).get('admin') === 'true') {
+      if (adminPin) {
+        document.body.classList.add('is-unlocked');
+      } else {
+        document.body.classList.add('show-pin-bar');
+      }
     }
 
-    courts.forEach((c, idx) => {
-      document.getElementById(`event-${idx}`).innerText = c.lastEvent;
-      document.getElementById(`nameA-${idx}`).innerText = `${c.teamA.p1} & ${c.teamA.p2}`;
-      document.getElementById(`nameB-${idx}`).innerText = `${c.teamB.p1} & ${c.teamB.p2}`;
-      document.getElementById(`setsA-${idx}`).innerText = c.sets.map(s => s.a).join(' ') || '-';
-      document.getElementById(`setsB-${idx}`).innerText = c.sets.map(s => s.b).join(' ') || '-';
-      document.getElementById(`gamesA-${idx}`).innerText = c.games.a;
-      document.getElementById(`gamesB-${idx}`).innerText = c.games.b;
-      document.getElementById(`ptsA-${idx}`).innerText = c.displayPoints.a;
-      document.getElementById(`ptsB-${idx}`).innerText = c.displayPoints.b;
+    window.unlockAdmin = async () => {
+      const pin = document.getElementById('pin-input').value.trim();
+      const res = await fetch('/api/verify-pin', {
+        method: 'POST',
+        headers: { 'x-admin-pin': pin }
+      });
+      if (res.ok) {
+        adminPin = pin;
+        sessionStorage.setItem('adminPin', pin);
+        document.body.classList.remove('show-pin-bar');
+        document.body.classList.add('is-unlocked');
+      } else {
+        alert('Incorrect Admin PIN');
+      }
+    };
 
-      // Enable/disable Undo button
-      document.getElementById(`undoBtn-${idx}`).disabled = !c.canUndo;
+    async function api(url, body = {}, needsPin = true) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (needsPin) headers['x-admin-pin'] = adminPin;
 
-      const total = c.votes.a + c.votes.b;
-      const pctA = total === 0 ? 50 : Math.round((c.votes.a / total) * 100);
-      const pctB = total === 0 ? 50 : 100 - pctA;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        if (err.error) alert(err.error);
+      }
+    }
 
-      document.getElementById(`voteCount-${idx}`).innerText = `${total} votes`;
-      document.getElementById(`barA-${idx}`).style.width = pctA + '%';
-      document.getElementById(`barA-${idx}`).innerText = `${pctA}%`;
-      document.getElementById(`barB-${idx}`).style.width = pctB + '%';
-      document.getElementById(`barB-${idx}`).innerText = `${pctB}%`;
+    window.addPoint = (id, teamIdx) => api(`/api/courts/${id}/point`, { teamIdx });
+    window.toggleTiebreak = (id) => api(`/api/courts/${id}/tiebreak`);
+    window.undoPoint = (id) => api(`/api/courts/${id}/undo`);
+    window.resetCourt = (id) => {
+      if (confirm(`Reset all scores and predictions on Court ${id}?`)) api(`/api/courts/${id}/reset`);
+    };
+    window.saveMatch = (id) => {
+      api(`/api/courts/${id}/save`).then(() => alert(`Court ${id} match saved!`));
+    };
+    window.updateNames = (id) => {
+      api(`/api/courts/${id}/names`, {
+        t1p1: document.getElementById(`c${id}-t1p1`).value,
+        t1p2: document.getElementById(`c${id}-t1p2`).value,
+        t2p1: document.getElementById(`c${id}-t2p1`).value,
+        t2p2: document.getElementById(`c${id}-t2p2`).value
+      });
+    };
+    window.submitPrediction = (id) => {
+      const nameEl = document.getElementById(`pred-name-${id}`);
+      const probEl = document.getElementById(`pred-slider-${id}`);
+      api(`/api/courts/${id}/predict`, {
+        predictor_name: nameEl.value.trim() || 'Anonymous',
+        team1_prob: probEl.value
+      }, false);
+      nameEl.value = '';
+    };
 
-      const btnA = document.getElementById(`voteBtnA-${idx}`);
-      const btnB = document.getElementById(`voteBtnB-${idx}`);
-      btnA.innerText = `Pick ${c.teamA.p1}/${c.teamA.p2}`;
-      btnB.innerText = `Pick ${c.teamB.p1}/${c.teamB.p2}`;
+    socket.on('state_update', ({ courts, predictions, history }) => {
+      const container = document.getElementById('courts-container');
+      container.innerHTML = courts.map(c => {
+        const cPreds = predictions.filter(p => p.court_id === c.id);
+        const avgA = cPreds.length
+          ? Math.round(cPreds.reduce((s, p) => s + p.team1_prob, 0) / cPreds.length)
+          : 50;
+        const avgB = 100 - avgA;
 
-const voted = localStorage.getItem('voted_' + c.matchId);
-btnA.disabled = !!voted;
-btnB.disabled = !!voted;
+        const pt1Display = c.is_tiebreak ? c.pts[0] : POINT_SEQ[c.pts[0]];
+        const pt2Display = c.is_tiebreak ? c.pts[1] : POINT_SEQ[c.pts[1]];
+
+        return `
+          <div class="card">
+            <div class="court-header">
+              <div>
+                <strong>COURT ${c.id}</strong>
+                ${c.is_tiebreak ? '<span class="tb-badge">7-PT TIEBREAK</span>' : ''}
+              </div>
+              <span style="font-size:0.8rem; color:var(--accent);">● LIVE</span>
+            </div>
+
+            <div class="team-row">
+              <div class="team-names">${c.t1p1} / ${c.t1p2}</div>
+              <div class="scores">
+                <div class="score-box" title="Sets">${c.sets[0]}</div>
+                <div class="score-box" title="Games">${c.games[0]}</div>
+                <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt1Display}</div>
+              </div>
+            </div>
+
+            <div class="team-row">
+              <div class="team-names">${c.t2p1} / ${c.t2p2}</div>
+              <div class="scores">
+                <div class="score-box" title="Sets">${c.sets[1]}</div>
+                <div class="score-box" title="Games">${c.games[1]}</div>
+                <div class="score-box points ${c.is_tiebreak ? 'tb-active' : ''}" title="Points">${pt2Display}</div>
+              </div>
+            </div>
+
+            <div class="pred-box">
+              <div style="display:flex; justify-content:space-between;">
+                <span>Team 1 Prob: <strong>${avgA}%</strong></span>
+                <span>Team 2: <strong>${avgB}%</strong> (${cPreds.length} votes)</span>
+              </div>
+              <div class="bar-bg"><div class="bar-fill" style="width:${avgA}%"></div></div>
+              <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
+                <input type="text" id="pred-name-${c.id}" placeholder="Your Name" style="width:105px;">
+                <input type="range" id="pred-slider-${c.id}" min="0" max="100" value="50" style="flex:1;"
+                  oninput="document.getElementById('sval-${c.id}').innerText = this.value + '%'">
+                <span id="sval-${c.id}" style="min-width:36px; align-self:center;">50%</span>
+                <button onclick="submitPrediction(${c.id})">Vote</button>
+              </div>
+              <div class="pred-list">
+                ${cPreds.length === 0 ? '<div>No individual predictions yet.</div>' : cPreds.map(p => `
+                  <div class="pred-entry">
+                    <span><strong>${p.predictor_name}</strong></span>
+                    <span>T1: ${p.team1_prob}% | T2: ${100 - p.team1_prob}%</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <div class="admin-only">
+              <div>
+                <button class="point-btn" onclick="addPoint(${c.id}, 0)">+1 Team 1</button>
+                <button class="point-btn" onclick="addPoint(${c.id}, 1)">+1 Team 2</button>
+                <button class="warn-btn" onclick="undoPoint(${c.id})">↩ Undo</button>
+
+
+
+
+
+${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}
+        }).join('');   Save Match
+Reset Score
+
+
+
+
+
+
+Update Player Names
+`;
+}).join('');
+const hContainer = document.getElementById('history-list');
+if (history.length > 0) {
+hContainer.innerHTML = history.map(m => <div class="history-item"> <span><strong>Court ${m.court_id}:</strong> ${m.team1_names} vs ${m.team2_names}</span> <span><strong>Sets:</strong> ${m.final_sets} | <strong>Games:</strong> ${m.final_games}</span> </div>).join('');
+}
 });
-}
-function renderHistory(history) {
-const histDiv = document.getElementById('historyList');
-if (!history || history.length === 0) return;
-histDiv.innerHTML = history.map(m => <div class="history-item"> <strong style="color:#38bdf8">${m.court || 'Court'}</strong> • <small style="color:#94a3b8">${m.date}</small><br/> <strong>${m.teamA}</strong> vs <strong>${m.teamB}</strong><br/> Score: <span style="color:#facc15">${m.score}</span> | Winner: <span style="color:#10b981">${m.winner}</span> </div>).join('');
-}
-function castVote(courtIndex, team) {
-const matchId = latestCourts[courtIndex].matchId;
-if (localStorage.getItem('voted_' + matchId)) return;
-socket.emit('vote', { courtIndex, team, matchId });
-localStorage.setItem('voted_' + matchId, team);
-}
-function getPin() {
-return document.getElementById('globalPin').value;
-}
-function sendPoint(courtIndex, team) {
-socket.emit('point', { pin: getPin(), courtIndex, team });
-}
-function undoAction(courtIndex) {
-socket.emit('undo', { pin: getPin(), courtIndex });
-}
-function resetGame(courtIndex) {
-socket.emit('resetGame', { pin: getPin(), courtIndex });
-}
-function saveMatch(courtIndex, winner) {
-if (confirm(Archive Court ${courtIndex + 1} score and reset court?)) {
-socket.emit('saveAndResetMatch', { pin: getPin(), courtIndex, winner });
-}
-}
-function startNewMatch(courtIndex) {
-const cNum = courtIndex + 1;
-const teamA = {
-p1: document.getElementById(in-a1-${courtIndex}).value || C${cNum} Player 1,
-p2: document.getElementById(in-a2-${courtIndex}).value || C${cNum} Player 2
-};
-const teamB = {
-p1: document.getElementById(in-b1-${courtIndex}).value || C${cNum} Player 3,
-p2: document.getElementById(in-b2-${courtIndex}).value || C${cNum} Player 4
-};
-socket.emit('newMatch', { pin: getPin(), courtIndex, teamA, teamB });
-}
