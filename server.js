@@ -44,11 +44,13 @@ async function initDB() {
       is_tiebreak BOOLEAN DEFAULT FALSE,
       server INT DEFAULT 0,
       tb_start_server INT DEFAULT 0,
+      deuce_count INT DEFAULT 0,
       history_stack JSONB DEFAULT '[]'::jsonb
     );
     ALTER TABLE courts ADD COLUMN IF NOT EXISTS is_tiebreak BOOLEAN DEFAULT FALSE;
     ALTER TABLE courts ADD COLUMN IF NOT EXISTS server INT DEFAULT 0;
     ALTER TABLE courts ADD COLUMN IF NOT EXISTS tb_start_server INT DEFAULT 0;
+    ALTER TABLE courts ADD COLUMN IF NOT EXISTS deuce_count INT DEFAULT 0;
     INSERT INTO courts (id) VALUES (1), (2), (3) ON CONFLICT DO NOTHING;
 
     CREATE TABLE IF NOT EXISTS predictions (
@@ -101,6 +103,7 @@ app.post('/api/courts/:id/server', requirePin, async (req, res) => {
 
   const prevServer = normalizeServer(c.server);
   const prevTbStartServer = normalizeServer(c.tb_start_server);
+  const prevDeuceCount = c.deuce_count || 0;
   const nextServer = req.body.server === 1
     ? 1
     : (req.body.server === 0 ? 0 : (prevServer === 0 ? 1 : 0));
@@ -112,7 +115,8 @@ app.post('/api/courts/:id/server', requirePin, async (req, res) => {
     pts: [...c.pts],
     is_tiebreak: Boolean(c.is_tiebreak),
     server: prevServer,
-    tb_start_server: prevTbStartServer
+    tb_start_server: prevTbStartServer,
+    deuce_count: prevDeuceCount
   });
   if (stack.length > 30) stack.shift();
 
@@ -129,7 +133,7 @@ app.post('/api/courts/:id/server', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Add Point (+1) with Automatic Server Rotation & 7-Point Tiebreak at 6-6
+// Add Point (+1) with Automatic Server Rotation, Deuce Tracking & 7-Point Tiebreak at 6-6
 app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { teamIdx } = req.body;
@@ -143,6 +147,7 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   const prevTiebreak = Boolean(c.is_tiebreak);
   const prevServer = normalizeServer(c.server);
   const prevTbStartServer = normalizeServer(c.tb_start_server);
+  const prevDeuceCount = c.deuce_count || 0;
 
   const stack = Array.isArray(c.history_stack) ? [...c.history_stack] : [];
   stack.push({
@@ -151,7 +156,8 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
     pts: prevPts,
     is_tiebreak: prevTiebreak,
     server: prevServer,
-    tb_start_server: prevTbStartServer
+    tb_start_server: prevTbStartServer,
+    deuce_count: prevDeuceCount
   });
   if (stack.length > 30) stack.shift();
 
@@ -162,8 +168,10 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   let isTiebreak = prevTiebreak;
   let currentServer = prevServer;
   let tbStartServer = prevTbStartServer;
+  let deuceCount = prevDeuceCount;
 
   if (isTiebreak) {
+    deuceCount = 0;
     if ((prevPts[0] + prevPts[1]) === 0) {
       tbStartServer = prevServer;
     }
@@ -184,6 +192,7 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
     const pB = pts[other];
     const winGame = () => {
       pts = [0, 0];
+      deuceCount = 0;
       games[teamIdx]++;
       currentServer = currentServer === 0 ? 1 : 0;
 
@@ -196,16 +205,26 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
       }
     };
 
-    if (pA === 3 && pB < 3) winGame();
-    else if (pA === 3 && pB === 3) pts[teamIdx] = 4;
-    else if (pA === 3 && pB === 4) pts[other] = 3;
-    else if (pA === 4) winGame();
-    else pts[teamIdx]++;
+    if (pA === 3 && pB < 3) {
+      winGame();
+    } else if (pA === 3 && pB === 3) {
+      pts[teamIdx] = 4;
+    } else if (pA === 3 && pB === 4) {
+      pts[other] = 3;
+      deuceCount++;
+    } else if (pA === 4) {
+      winGame();
+    } else {
+      pts[teamIdx]++;
+      if (pts[0] === 3 && pts[1] === 3) {
+        deuceCount++;
+      }
+    }
   }
 
   await pool.query(
-    'UPDATE courts SET sets=$1, games=$2, pts=$3, is_tiebreak=$4, server=$5, tb_start_server=$6, history_stack=$7 WHERE id=$8',
-    [sets, games, pts, isTiebreak, currentServer, tbStartServer, JSON.stringify(stack), courtId]
+    'UPDATE courts SET sets=$1, games=$2, pts=$3, is_tiebreak=$4, server=$5, tb_start_server=$6, deuce_count=$7, history_stack=$8 WHERE id=$9',
+    [sets, games, pts, isTiebreak, currentServer, tbStartServer, deuceCount, JSON.stringify(stack), courtId]
   );
   await broadcastState();
   res.sendStatus(200);
@@ -219,6 +238,7 @@ app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
   if (!c) return res.status(404).json({ error: 'Court not found' });
 
   const prevServer = normalizeServer(c.server);
+  const prevDeuceCount = c.deuce_count || 0;
   const stack = Array.isArray(c.history_stack) ? [...c.history_stack] : [];
   stack.push({
     sets: [...c.sets],
@@ -226,7 +246,8 @@ app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
     pts: [...c.pts],
     is_tiebreak: Boolean(c.is_tiebreak),
     server: prevServer,
-    tb_start_server: normalizeServer(c.tb_start_server)
+    tb_start_server: normalizeServer(c.tb_start_server),
+    deuce_count: prevDeuceCount
   });
   if (stack.length > 30) stack.shift();
 
@@ -234,7 +255,7 @@ app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
   const nextTbStartServer = nextMode ? prevServer : normalizeServer(c.tb_start_server);
 
   await pool.query(
-    'UPDATE courts SET is_tiebreak=$1, pts=$2, tb_start_server=$3, history_stack=$4 WHERE id=$5',
+    'UPDATE courts SET is_tiebreak=$1, pts=$2, tb_start_server=$3, deuce_count=0, history_stack=$4 WHERE id=$5',
     [nextMode, [0, 0], nextTbStartServer, JSON.stringify(stack), courtId]
   );
   await broadcastState();
@@ -253,7 +274,7 @@ app.post('/api/courts/:id/undo', requirePin, async (req, res) => {
 
   const prev = stack.pop();
   await pool.query(
-    'UPDATE courts SET sets=$1, games=$2, pts=$3, is_tiebreak=$4, server=$5, tb_start_server=$6, history_stack=$7 WHERE id=$8',
+    'UPDATE courts SET sets=$1, games=$2, pts=$3, is_tiebreak=$4, server=$5, tb_start_server=$6, deuce_count=$7, history_stack=$8 WHERE id=$9',
     [
       prev.sets,
       prev.games,
@@ -261,6 +282,7 @@ app.post('/api/courts/:id/undo', requirePin, async (req, res) => {
       prev.is_tiebreak ?? false,
       normalizeServer(prev.server),
       normalizeServer(prev.tb_start_server),
+      prev.deuce_count ?? 0,
       JSON.stringify(stack),
       courtId
     ]
@@ -274,7 +296,7 @@ app.post('/api/courts/:id/reset', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   await pool.query('DELETE FROM predictions WHERE court_id = $1', [courtId]);
   await pool.query(
-    "UPDATE courts SET sets='{0,0}', games='{0,0}', pts='{0,0}', is_tiebreak=FALSE, server=0, tb_start_server=0, history_stack='[]'::jsonb WHERE id=$1",
+    "UPDATE courts SET sets='{0,0}', games='{0,0}', pts='{0,0}', is_tiebreak=FALSE, server=0, tb_start_server=0, deuce_count=0, history_stack='[]'::jsonb WHERE id=$1",
     [courtId]
   );
   await broadcastState();
@@ -303,22 +325,3 @@ app.post('/api/courts/:id/save', requirePin, async (req, res) => {
     [courtId, `${c.t1p1} & ${c.t1p2}`, `${c.t2p1} & ${c.t2p2}`, `${c.sets[0]}-${c.sets[1]}`, `${c.games[0]}-${c.games[1]}`]
   );
   await broadcastState();
-  res.sendStatus(200);
-});
-
-// Public Audience Prediction Endpoint
-app.post('/api/courts/:id/predict', async (req, res) => {
-  const courtId = parseInt(req.params.id, 10);
-  const { predictor_name, team1_prob } = req.body;
-  await pool.query(
-    'INSERT INTO predictions (court_id, predictor_name, team1_prob) VALUES ($1, $2, $3)',
-    [courtId, predictor_name || 'Anonymous', parseInt(team1_prob, 10)]
-  );
-  await broadcastState();
-  res.sendStatus(200);
-});
-
-const PORT = process.env.PORT || 3000;
-initDB().then(() => {
-  server.listen(PORT, () => console.log(`Server live on port ${PORT}`));
-}).catch(err => console.error('DB Init Error:', err));
