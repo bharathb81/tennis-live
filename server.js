@@ -31,46 +31,51 @@ function normalizeServer(val) {
 }
 
 async function initDB() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS courts (
-      id INT PRIMARY KEY,
-      t1p1 TEXT DEFAULT 'Player 1A',
-      t1p2 TEXT DEFAULT 'Player 1B',
-      t2p1 TEXT DEFAULT 'Player 2A',
-      t2p2 TEXT DEFAULT 'Player 2B',
-      sets INT[] DEFAULT '{0,0}',
-      games INT[] DEFAULT '{0,0}',
-      pts INT[] DEFAULT '{0,0}',
-      is_tiebreak BOOLEAN DEFAULT FALSE,
-      server INT DEFAULT 0,
-      tb_start_server INT DEFAULT 0,
-      deuce_count INT DEFAULT 0,
-      history_stack JSONB DEFAULT '[]'::jsonb
-    );
-    ALTER TABLE courts ADD COLUMN IF NOT EXISTS is_tiebreak BOOLEAN DEFAULT FALSE;
-    ALTER TABLE courts ADD COLUMN IF NOT EXISTS server INT DEFAULT 0;
-    ALTER TABLE courts ADD COLUMN IF NOT EXISTS tb_start_server INT DEFAULT 0;
-    ALTER TABLE courts ADD COLUMN IF NOT EXISTS deuce_count INT DEFAULT 0;
-    INSERT INTO courts (id) VALUES (1), (2), (3) ON CONFLICT DO NOTHING;
+  await pool.query(
+    'CREATE TABLE IF NOT EXISTS courts (' +
+      'id INT PRIMARY KEY,' +
+      "t1p1 TEXT DEFAULT 'Player 1A'," +
+      "t1p2 TEXT DEFAULT 'Player 1B'," +
+      "t2p1 TEXT DEFAULT 'Player 2A'," +
+      "t2p2 TEXT DEFAULT 'Player 2B'," +
+      "sets INT[] DEFAULT '{0,0}'," +
+      "games INT[] DEFAULT '{0,0}'," +
+      "pts INT[] DEFAULT '{0,0}'," +
+      'is_tiebreak BOOLEAN DEFAULT FALSE,' +
+      'server INT DEFAULT 0,' +
+      'tb_start_server INT DEFAULT 0,' +
+      'deuce_count INT DEFAULT 0,' +
+      "history_stack JSONB DEFAULT '[]'::jsonb" +
+    ')'
+  );
 
-    CREATE TABLE IF NOT EXISTS predictions (
-      id SERIAL PRIMARY KEY,
-      court_id INT REFERENCES courts(id) ON DELETE CASCADE,
-      predictor_name TEXT NOT NULL,
-      team1_prob INT CHECK (team1_prob >= 0 AND team1_prob <= 100),
-      created_at TIMESTAMP DEFAULT NOW()
-    );
+  await pool.query('ALTER TABLE courts ADD COLUMN IF NOT EXISTS is_tiebreak BOOLEAN DEFAULT FALSE');
+  await pool.query('ALTER TABLE courts ADD COLUMN IF NOT EXISTS server INT DEFAULT 0');
+  await pool.query('ALTER TABLE courts ADD COLUMN IF NOT EXISTS tb_start_server INT DEFAULT 0');
+  await pool.query('ALTER TABLE courts ADD COLUMN IF NOT EXISTS deuce_count INT DEFAULT 0');
+  await pool.query('INSERT INTO courts (id) VALUES (1), (2), (3) ON CONFLICT DO NOTHING');
 
-    CREATE TABLE IF NOT EXISTS match_history (
-      id SERIAL PRIMARY KEY,
-      court_id INT,
-      team1_names TEXT,
-      team2_names TEXT,
-      final_sets TEXT,
-      final_games TEXT,
-      saved_at TIMESTAMP DEFAULT NOW()
-    );
-  `);
+  await pool.query(
+    'CREATE TABLE IF NOT EXISTS predictions (' +
+      'id SERIAL PRIMARY KEY,' +
+      'court_id INT REFERENCES courts(id) ON DELETE CASCADE,' +
+      'predictor_name TEXT NOT NULL,' +
+      'team1_prob INT CHECK (team1_prob >= 0 AND team1_prob <= 100),' +
+      'created_at TIMESTAMP DEFAULT NOW()' +
+    ')'
+  );
+
+  await pool.query(
+    'CREATE TABLE IF NOT EXISTS match_history (' +
+      'id SERIAL PRIMARY KEY,' +
+      'court_id INT,' +
+      'team1_names TEXT,' +
+      'team2_names TEXT,' +
+      'final_sets TEXT,' +
+      'final_games TEXT,' +
+      'saved_at TIMESTAMP DEFAULT NOW()' +
+    ')'
+  );
 }
 
 async function getFullState() {
@@ -94,7 +99,6 @@ app.post('/api/verify-pin', requirePin, (req, res) => {
   res.json({ ok: true });
 });
 
-// Manual Server Toggle / Override
 app.post('/api/courts/:id/server', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
@@ -133,7 +137,6 @@ app.post('/api/courts/:id/server', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Add Point (+1) with Automatic Server Rotation, Deuce Tracking & 7-Point Tiebreak at 6-6
 app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { teamIdx } = req.body;
@@ -230,7 +233,6 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Toggle 7-Point Tiebreak Mode Manually
 app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
@@ -262,7 +264,6 @@ app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Undo Last Point, Server Switch, or Mode Switch
 app.post('/api/courts/:id/undo', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
@@ -291,7 +292,6 @@ app.post('/api/courts/:id/undo', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Reset Court Score & Predictions
 app.post('/api/courts/:id/reset', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   await pool.query('DELETE FROM predictions WHERE court_id = $1', [courtId]);
@@ -303,7 +303,6 @@ app.post('/api/courts/:id/reset', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Update Doubles Player Names
 app.post('/api/courts/:id/names', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { t1p1, t1p2, t2p1, t2p2 } = req.body;
@@ -315,7 +314,6 @@ app.post('/api/courts/:id/names', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Save Match to History
 app.post('/api/courts/:id/save', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
@@ -325,3 +323,23 @@ app.post('/api/courts/:id/save', requirePin, async (req, res) => {
     [courtId, `${c.t1p1} & ${c.t1p2}`, `${c.t2p1} & ${c.t2p2}`, `${c.sets[0]}-${c.sets[1]}`, `${c.games[0]}-${c.games[1]}`]
   );
   await broadcastState();
+  res.sendStatus(200);
+});
+
+app.post('/api/courts/:id/predict', async (req, res) => {
+  const courtId = parseInt(req.params.id, 10);
+  const { predictor_name, team1_prob } = req.body;
+  await pool.query(
+    'INSERT INTO predictions (court_id, predictor_name, team1_prob) VALUES ($1, $2, $3)',
+    [courtId, predictor_name || 'Anonymous', parseInt(team1_prob, 10)]
+  );
+  await broadcastState();
+  res.sendStatus(200);
+});
+
+const PORT = process.env.PORT || 3000;
+initDB()
+  .then(() => {
+    server.listen(PORT, () => console.log(`Server live on port ${PORT}`));
+  })
+  .catch((err) => console.error('DB Init Error:', err));
