@@ -7,54 +7,55 @@
   <script src="/socket.io/socket.io.js"></script>
   <style>
     :root { --bg: #0f172a; --card: #1e293b; --accent: #10b981; --tb: #f59e0b; --text: #f8fafc; --muted: #94a3b8; }
-    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; }
-    h1, h2 { text-align: center; }
-    .top-bar { max-width: 1250px; margin: 0 auto 18px; display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { max-width: 100%; overflow-x: hidden; }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 14px; }
+    h1, h2 { text-align: center; margin-top: 4px; font-size: clamp(1.35rem, 3.5vw, 2rem); }
+    .top-bar { max-width: 1250px; margin: 0 auto 16px; display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; }
     .status-pill { padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: #334155; color: #cbd5e1; }
     .status-pill.admin-active { background: rgba(16, 185, 129, 0.2); color: var(--accent); border: 1px solid var(--accent); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 18px; max-width: 1250px; margin: 0 auto; }
-    .card { background: var(--card); border-radius: 12px; padding: 18px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
-    .court-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 12px; }
-    .tb-badge { background: var(--tb); color: #451a03; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
-    .deuce-badge { background: #38bdf8; color: #082f49; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
-    .final-badge { background: #64748b; color: #f8fafc; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
-    .team-row { display: flex; justify-content: space-between; align-items: center; margin: 12px 0; font-size: 1.02rem; gap: 8px; }
-    .team-names { flex: 1; font-weight: 600; color: var(--muted); transition: color 0.15s; min-width: 0; display: flex; flex-direction: column; gap: 3px; line-height: 1.25; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px; max-width: 1250px; margin: 0 auto; width: 100%; }
+    .card { background: var(--card); border-radius: 12px; padding: 16px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); min-width: 0; width: 100%; }
+    .court-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 12px; gap: 8px; flex-wrap: wrap; }
+    .tb-badge { background: var(--tb); color: #451a03; font-size: 0.7rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; display: inline-block; }
+    .deuce-badge { background: #38bdf8; color: #082f49; font-size: 0.7rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; display: inline-block; }
+    .final-badge { background: #64748b; color: #f8fafc; font-size: 0.7rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; display: inline-block; }
+    .team-row { display: flex; justify-content: space-between; align-items: center; margin: 12px 0; font-size: 1rem; gap: 8px; min-width: 0; }
+    .team-names { flex: 1 1 auto; font-weight: 600; color: var(--muted); transition: color 0.15s; min-width: 0; display: flex; flex-direction: column; gap: 3px; line-height: 1.25; }
     .team-row.serving .team-names { color: #ffffff; }
-    .player-first { display: inline-flex; align-items: center; gap: 6px; }
-    .player-delim { color: #64748b; font-weight: 700; user-select: none; }
+    .player-first, .player-second { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .player-first { display: flex; align-items: center; gap: 6px; }
+    .player-delim { color: #64748b; font-weight: 700; user-select: none; flex-shrink: 0; }
     .player-second { color: inherit; opacity: 0.92; }
     .serve-slot {
-      width: 14px;
-      min-width: 14px;
-      flex: 0 0 14px;
+      width: 12px;
+      min-width: 12px;
+      flex: 0 0 12px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      margin-right: 2px;
     }
     .serve-dot {
       display: inline-block;
-      width: 9px;
-      height: 9px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--accent);
       box-shadow: 0 0 8px var(--accent);
     }
-    .scores { display: flex; gap: 6px; font-family: monospace; font-size: 1.25rem; align-items: center; flex-shrink: 0; }
+    .scores { display: flex; gap: 5px; font-family: monospace; font-size: 1.15rem; align-items: center; flex-shrink: 0; }
     .score-box {
       background: #0f172a;
       padding: 6px 0;
       border-radius: 6px;
       text-align: center;
       user-select: none;
-      box-sizing: border-box;
       flex-shrink: 0;
     }
     .score-box.set-box {
-      width: 34px;
-      min-width: 34px;
-      font-size: 1.05rem;
+      width: 36px;
+      min-width: 36px;
+      font-size: 1.15rem;
       border: 1px solid #334155;
       color: var(--muted);
     }
@@ -77,23 +78,23 @@
     }
     .game-divider {
       width: 2px;
-      height: 28px;
+      height: 26px;
       flex: 0 0 2px;
       background: #475569;
       border-radius: 2px;
-      margin: 0 2px;
+      margin: 0 1px;
     }
-    .tb-mini { font-size: 0.68rem; line-height: 1; vertical-align: super; margin-left: 1px; opacity: 0.9; font-weight: 700; }
+    .tb-mini { font-size: 0.65rem; line-height: 1; vertical-align: super; margin-left: 1px; opacity: 0.9; font-weight: 700; }
     .points.tb-active { color: var(--tb); }
     .points.clickable { cursor: pointer; border: 1px solid #334155; transition: transform 0.12s, border-color 0.15s, background 0.15s; }
     .points.clickable:hover { border-color: var(--accent); background: #16243b; transform: translateY(-1px); }
     .points.clickable:active { transform: translateY(0); }
     .score-controls { margin-top: 14px; padding-top: 14px; border-top: 1px dashed #475569; }
-    input[type="text"], input[type="password"] { padding: 7px; border-radius: 5px; border: 1px solid #475569; background: #0f172a; color: white; }
-    .name-inputs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-    .name-inputs input { width: calc(50% - 3px); box-sizing: border-box; }
-    .name-actions { margin-top: 6px; }
-    button { background: #3b82f6; color: white; border: none; padding: 8px 11px; border-radius: 6px; cursor: pointer; font-weight: 600; margin: 3px 2px; }
+    .controls-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    input[type="text"], input[type="password"] { padding: 7px 8px; border-radius: 5px; border: 1px solid #475569; background: #0f172a; color: white; min-width: 0; }
+    .name-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+    .name-actions { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+    button { background: #3b82f6; color: white; border: none; padding: 8px 11px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.88rem; }
     button:hover { opacity: 0.92; }
     button.warn-btn { background: #f59e0b; color: #451a03; }
     button.tb-btn { background: #8b5cf6; color: white; }
@@ -104,13 +105,30 @@
     .modal-card { background: var(--card); border: 1px solid #334155; border-radius: 12px; padding: 20px; width: 100%; max-width: 340px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); }
     .modal-card h3 { margin: 0 0 8px; }
     .modal-card p { margin: 0 0 14px; color: var(--muted); font-size: 0.88rem; }
-    .modal-card input[type="password"] { width: 100%; box-sizing: border-box; margin-bottom: 12px; }
+    .modal-card input[type="password"] { width: 100%; margin-bottom: 12px; }
     .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
     .pred-box { background: #0f172a; padding: 12px; border-radius: 8px; margin-top: 14px; font-size: 0.9rem; }
     .bar-bg { background: #334155; height: 10px; border-radius: 5px; overflow: hidden; margin: 8px 0; }
     .bar-fill { background: var(--accent); height: 100%; transition: width 0.3s; }
+    .pred-form { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+    .pred-name-input { flex: 1 1 110px; min-width: 90px; }
+    .pred-slider { flex: 1 1 110px; min-width: 80px; }
     .pred-list { max-height: 90px; overflow-y: auto; margin-top: 8px; border-top: 1px solid #1e293b; padding-top: 6px; font-size: 0.82rem; color: var(--muted); }
-    .pred-entry { display: flex; justify-content: space-between; padding: 2px 0; }
+    .pred-entry { display: flex; justify-content: space-between; padding: 2px 0; gap: 8px; }
+
+    @media (max-width: 480px) {
+      body { padding: 10px; }
+      .card { padding: 12px; }
+      .top-bar { justify-content: center; }
+      .team-row { gap: 6px; font-size: 0.92rem; }
+      .scores { gap: 4px; font-size: 1rem; }
+      .score-box { padding: 5px 0; }
+      .score-box.set-box { width: 30px; min-width: 30px; font-size: 1rem; }
+      .score-box.game-box { width: 34px; min-width: 34px; }
+      .score-box.points { width: 38px; min-width: 38px; }
+      .name-inputs { grid-template-columns: 1fr; }
+      button { padding: 7px 9px; font-size: 0.82rem; }
+    }
   </style>
 </head>
 <body>
@@ -136,10 +154,36 @@
   <div class="grid" id="courts-container">Loading live scores...</div>
 
   <script>
-    const socket = io();
     const POINT_SEQ = ["0", "15", "30", "40", "AD"];
-    let latestCourts = [];
+    const DEFAULT_COURTS = [1, 2, 3].map(id => ({
+      id,
+      t1p1: 'Player 1A',
+      t1p2: 'Player 1B',
+      t2p1: 'Player 2A',
+      t2p2: 'Player 2B',
+      sets: [0, 0],
+      games: [0, 0],
+      pts: [0, 0],
+      is_tiebreak: false,
+      server: 0,
+      tb_start_server: 0,
+      deuce_count: 0,
+      set_history: [],
+      history_stack: []
+    }));
+
+    let socket = null;
+    try {
+      if (typeof io === 'function') {
+        socket = io({ timeout: 5000, reconnectionDelay: 1000 });
+      }
+    } catch (err) {
+      console.error('Socket init error:', err);
+    }
+
+    let latestCourts = DEFAULT_COURTS;
     let latestPredictions = [];
+    let hasSyncedState = false;
     let adminPin = sessionStorage.getItem('adminPin') || '';
     let isAdmin = Boolean(adminPin);
 
@@ -147,10 +191,36 @@
       return Array.isArray(val) ? val : fallback;
     }
 
+    function cloneSetHistory(setHistory) {
+      let parsed = setHistory;
+      if (typeof parsed === 'string') {
+        try { parsed = JSON.parse(parsed); } catch { parsed = []; }
+      }
+      return Array.isArray(parsed)
+        ? parsed.map(entry => ({
+            games: Array.isArray(entry.games) ? [...entry.games] : [0, 0],
+            winner: entry.winner === 1 ? 1 : 0,
+            tbPts: Array.isArray(entry.tbPts) ? [...entry.tbPts] : null
+          }))
+        : [];
+    }
+
     function isMatchCompleted(court) {
       const history = cloneSetHistory(court.set_history);
       const sets = ensureArr(court.sets, [0, 0]);
       return history.length >= 3 || (sets[0] + sets[1]) >= 3;
+    }
+
+    function appendCompletedSet(setHistory, finalGames, winnerIdx, tbPts = null) {
+      const next = cloneSetHistory(setHistory);
+      if (next.length < 3) {
+        next.push({
+          games: [finalGames[0] || 0, finalGames[1] || 0],
+          winner: winnerIdx === 1 ? 1 : 0,
+          tbPts: Array.isArray(tbPts) ? [tbPts[0] || 0, tbPts[1] || 0] : null
+        });
+      }
+      return next;
     }
 
     function syncAdminUI() {
@@ -213,47 +283,26 @@
       if (needsPin && !isAdmin) { openPinModal(); return false; }
       const headers = { 'Content-Type': 'application/json' };
       if (needsPin && adminPin) headers['x-admin-pin'] = adminPin;
-      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
-      if (res.status === 401) {
-        isAdmin = false;
-        adminPin = '';
-        sessionStorage.removeItem('adminPin');
-        syncAdminUI();
-        openPinModal();
+      try {
+        const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+        if (res.status === 401) {
+          isAdmin = false;
+          adminPin = '';
+          sessionStorage.removeItem('adminPin');
+          syncAdminUI();
+          openPinModal();
+          return false;
+        }
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert(err.error || `Request failed (${res.status})`);
+          return false;
+        }
+        return true;
+      } catch (err) {
+        alert('Network error while updating score');
         return false;
       }
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        alert(err.error || `Request failed (${res.status})`);
-        return false;
-      }
-      return true;
-    }
-
-    function cloneSetHistory(setHistory) {
-      let parsed = setHistory;
-      if (typeof parsed === 'string') {
-        try { parsed = JSON.parse(parsed); } catch { parsed = []; }
-      }
-      return Array.isArray(parsed)
-        ? parsed.map(entry => ({
-            games: Array.isArray(entry.games) ? [...entry.games] : [0, 0],
-            winner: entry.winner === 1 ? 1 : 0,
-            tbPts: Array.isArray(entry.tbPts) ? [...entry.tbPts] : null
-          }))
-        : [];
-    }
-
-    function appendCompletedSet(setHistory, finalGames, winnerIdx, tbPts = null) {
-      const next = cloneSetHistory(setHistory);
-      if (next.length < 3) {
-        next.push({
-          games: [finalGames[0] || 0, finalGames[1] || 0],
-          winner: winnerIdx === 1 ? 1 : 0,
-          tbPts: Array.isArray(tbPts) ? [tbPts[0] || 0, tbPts[1] || 0] : null
-        });
-      }
-      return next;
     }
 
     function applyPointLocally(court, teamIdx) {
@@ -448,8 +497,8 @@
       const second = p2 || 'Player B';
       return `
         <div class="team-names">
-          <span class="player-first">${first} <span class="player-delim">|</span></span>
-          <span class="player-second">${second}</span>
+          <span class="player-first" title="${first}">${first} <span class="player-delim">|</span></span>
+          <span class="player-second" title="${second}">${second}</span>
         </div>
       `;
     }
@@ -478,10 +527,14 @@
 
     function renderCourts() {
       const container = document.getElementById('courts-container');
-      if (!Array.isArray(latestCourts) || latestCourts.length === 0) return;
+      if (!container) return;
+
+      const courtsToRender = Array.isArray(latestCourts) && latestCourts.length > 0
+        ? latestCourts
+        : DEFAULT_COURTS;
 
       try {
-        container.innerHTML = latestCourts.map(rawCourt => {
+        container.innerHTML = courtsToRender.map(rawCourt => {
           const c = {
             ...rawCourt,
             sets: ensureArr(rawCourt.sets, [0, 0]),
@@ -507,6 +560,7 @@
             : (isAdmin ? 'Click to add +1 point' : 'Points');
           const pt1ClickAttr = completed ? '' : `onclick="handlePointBoxClick(${c.id}, 0)"`;
           const pt2ClickAttr = completed ? '' : `onclick="handlePointBoxClick(${c.id}, 1)"`;
+          const statusText = hasSyncedState ? '● LIVE' : '● SYNCING';
 
           return `
             <div class="card">
@@ -517,7 +571,7 @@
                   ${!completed && c.is_tiebreak ? '<span class="tb-badge">7-PT TIEBREAK</span>' : ''}
                   ${isDeuce ? `<span class="deuce-badge">${deuceLabel}</span>` : ''}
                 </div>
-                <span style="font-size:0.8rem; color:var(--accent);">● LIVE</span>
+                <span style="font-size:0.8rem; color:var(--accent);">${statusText}</span>
               </div>
 
               <div class="team-row ${activeServer === 0 ? 'serving' : ''}">
@@ -544,7 +598,7 @@
 
               ${isAdmin ? `
                 <div class="score-controls">
-                  <div>
+                  <div class="controls-row">
                     <button class="secondary-btn" onclick="toggleServer(${c.id})">🎾 Switch Server</button>
                     <button class="warn-btn" onclick="undoPoint(${c.id})">↩ Undo</button>
                     <button class="tb-btn" onclick="toggleTiebreak(${c.id})">${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}</button>
@@ -564,15 +618,15 @@
                 </div>
               ` : `
                 <div class="pred-box">
-                  <div style="display:flex; justify-content:space-between;">
+                  <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
                     <span>Team 1 Prob: <strong>${avgA}%</strong></span>
                     <span>Team 2: <strong>${avgB}%</strong> (${cPreds.length} votes)</span>
                   </div>
                   <div class="bar-bg"><div class="bar-fill" style="width:${avgA}%"></div></div>
-                  <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
-                    <input type="text" id="pred-name-${c.id}" placeholder="Your Name" style="width:105px;">
-                    <input type="range" id="pred-slider-${c.id}" min="0" max="100" value="50" style="flex:1;" oninput="document.getElementById('sval-${c.id}').innerText = this.value + '%'">
-                    <span id="sval-${c.id}" style="min-width:36px; align-self:center;">50%</span>
+                  <div class="pred-form">
+                    <input type="text" id="pred-name-${c.id}" class="pred-name-input" placeholder="Your Name">
+                    <input type="range" id="pred-slider-${c.id}" class="pred-slider" min="0" max="100" value="50" oninput="document.getElementById('sval-${c.id}').innerText = this.value + '%'">
+                    <span id="sval-${c.id}" style="min-width:36px; text-align:right;">50%</span>
                     <button onclick="submitPrediction(${c.id})">Vote</button>
                   </div>
                   <div class="pred-list">
@@ -590,34 +644,44 @@
         }).join('');
       } catch (err) {
         console.error('Render error:', err);
-        container.innerHTML = '<p style="text-align:center; color:#f87171;">Error rendering scoreboard. Check console logs.</p>';
+        container.innerHTML = `<p style="text-align:center; color:#f87171;">Error rendering scoreboard: ${err.message}</p>`;
       }
+    }
+
+    function applyIncomingState(data) {
+      if (!data) return;
+      if (Array.isArray(data.courts) && data.courts.length > 0) {
+        latestCourts = data.courts;
+        hasSyncedState = true;
+      }
+      if (Array.isArray(data.predictions)) {
+        latestPredictions = data.predictions;
+      }
+      renderCourts();
     }
 
     async function loadInitialState() {
       try {
-        const res = await fetch('/api/state');
+        const res = await fetch('/api/state', { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
-        latestCourts = Array.isArray(data.courts) ? data.courts : [];
-        latestPredictions = Array.isArray(data.predictions) ? data.predictions : [];
-        renderCourts();
+        applyIncomingState(data);
       } catch (err) {
         console.error('Initial fetch failed:', err);
       }
     }
 
-    socket.on('state_update', ({ courts, predictions }) => {
-      latestCourts = Array.isArray(courts) ? courts : [];
-      latestPredictions = Array.isArray(predictions) ? predictions : [];
-      renderCourts();
-    });
-
-    socket.on('connect_error', () => {
-      if (latestCourts.length === 0) {
+    if (socket) {
+      socket.on('state_update', (payload) => {
+        applyIncomingState(payload);
+      });
+      socket.on('connect', () => {
         loadInitialState();
-      }
-    });
+      });
+      socket.on('connect_error', () => {
+        loadInitialState();
+      });
+    }
 
     syncAdminUI();
     loadInitialState();
