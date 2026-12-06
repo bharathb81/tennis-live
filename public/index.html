@@ -21,12 +21,24 @@
     .deuce-badge { background: #38bdf8; color: #082f49; font-size: 0.7rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; display: inline-block; }
     .final-badge { background: #64748b; color: #f8fafc; font-size: 0.7rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; display: inline-block; }
     .team-row { display: flex; justify-content: space-between; align-items: center; margin: 12px 0; font-size: 1rem; gap: 8px; min-width: 0; }
-    .team-names { flex: 1 1 auto; font-weight: 600; color: var(--muted); transition: color 0.15s; min-width: 0; display: flex; flex-direction: column; gap: 3px; line-height: 1.25; }
+    .team-names {
+      flex: 1 1 auto;
+      font-weight: 600;
+      color: var(--muted);
+      transition: color 0.15s;
+      min-width: 0;
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 6px;
+      line-height: 1.25;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .team-row.serving .team-names { color: #ffffff; }
     .player-first, .player-second { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .player-first { display: flex; align-items: center; gap: 6px; }
     .player-delim { color: #64748b; font-weight: 700; user-select: none; flex-shrink: 0; }
-    .player-second { color: inherit; opacity: 0.92; }
     .serve-slot {
       width: 12px;
       min-width: 12px;
@@ -53,8 +65,8 @@
       flex-shrink: 0;
     }
     .score-box.set-box {
-      width: 36px;
-      min-width: 36px;
+      width: 38px;
+      min-width: 38px;
       font-size: 1.15rem;
       border: 1px solid #334155;
       color: var(--muted);
@@ -123,7 +135,7 @@
       .team-row { gap: 6px; font-size: 0.92rem; }
       .scores { gap: 4px; font-size: 1rem; }
       .score-box { padding: 5px 0; }
-      .score-box.set-box { width: 30px; min-width: 30px; font-size: 1rem; }
+      .score-box.set-box { width: 34px; min-width: 34px; font-size: 1rem; }
       .score-box.game-box { width: 34px; min-width: 34px; }
       .score-box.points { width: 38px; min-width: 38px; }
       .name-inputs { grid-template-columns: 1fr; }
@@ -496,9 +508,10 @@
       const first = p1 || 'Player A';
       const second = p2 || 'Player B';
       return `
-        <div class="team-names">
-          <span class="player-first" title="${first}">${first} <span class="player-delim">|</span></span>
-          <span class="player-second" title="${second}">${second}</span>
+        <div class="team-names" title="${first} | ${second}">
+          <span class="player-first">${first}</span>
+          <span class="player-delim">|</span>
+          <span class="player-second">${second}</span>
         </div>
       `;
     }
