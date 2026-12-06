@@ -34,15 +34,17 @@ function normalizeSetHistory(val) {
   return Array.isArray(val) ? val : [];
 }
 
-function recordCompletedSet(setHistory, finalGames, winnerIdx) {
+function recordCompletedSet(setHistory, finalGames, winnerIdx, tbPts = null) {
   const next = normalizeSetHistory(setHistory).map(entry => ({
     games: Array.isArray(entry.games) ? [...entry.games] : [0, 0],
-    winner: entry.winner === 1 ? 1 : 0
+    winner: entry.winner === 1 ? 1 : 0,
+    tbPts: Array.isArray(entry.tbPts) ? [...entry.tbPts] : null
   }));
   if (next.length < 3) {
     next.push({
       games: [finalGames[0] || 0, finalGames[1] || 0],
-      winner: winnerIdx === 1 ? 1 : 0
+      winner: winnerIdx === 1 ? 1 : 0,
+      tbPts: Array.isArray(tbPts) ? [tbPts[0] || 0, tbPts[1] || 0] : null
     });
   }
   return next;
@@ -212,7 +214,7 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
       const completedGames = [games[0], games[1]];
       completedGames[teamIdx]++;
       sets[teamIdx]++;
-      setHistory = recordCompletedSet(setHistory, completedGames, teamIdx);
+      setHistory = recordCompletedSet(setHistory, completedGames, teamIdx, [...pts]);
       games = [0, 0];
       pts = [0, 0];
       isTiebreak = false;
