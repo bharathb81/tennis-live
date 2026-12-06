@@ -6,258 +6,74 @@
   <title>3-Court Live Tennis Scoreboard</title>
   <script src="/socket.io/socket.io.js"></script>
   <style>
-    :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --accent: #10b981;
-      --tb: #f59e0b;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-    }
-    body {
-      font-family: system-ui, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      margin: 0;
-      padding: 16px;
-    }
+    :root { --bg: #0f172a; --card: #1e293b; --accent: #10b981; --tb: #f59e0b; --text: #f8fafc; --muted: #94a3b8; }
+    body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 16px; }
     h1, h2 { text-align: center; }
-    .top-bar {
-      max-width: 1250px;
-      margin: 0 auto 18px;
-      display: flex;
-      justify-content: flex-end;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      font-size: 0.9rem;
+    .top-bar { max-width: 1250px; margin: 0 auto 18px; display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; }
+    .status-pill { padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: #334155; color: #cbd5e1; }
+    .status-pill.admin-active { background: rgba(16, 185, 129, 0.2); color: var(--accent); border: 1px solid var(--accent); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 18px; max-width: 1250px; margin: 0 auto; }
+    .card { background: var(--card); border-radius: 12px; padding: 18px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
+    .court-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 12px; }
+    .tb-badge { background: var(--tb); color: #451a03; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
+    .team-row { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; font-size: 1.05rem; }
+    .team-names { flex: 1; font-weight: 600; color: var(--muted); transition: color 0.15s; }
+    .team-row.serving .team-names { color: #ffffff; }
+    .serve-dot {
+      display: inline-block;
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+      margin-right: 8px;
+      vertical-align: middle;
     }
-    .status-pill {
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      background: #334155;
-      color: #cbd5e1;
-    }
-    .status-pill.admin-active {
-      background: rgba(16, 185, 129, 0.2);
-      color: var(--accent);
-      border: 1px solid var(--accent);
-    }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
-      gap: 18px;
-      max-width: 1250px;
-      margin: 0 auto;
-    }
-    .card {
-      background: var(--card);
-      border-radius: 12px;
-      padding: 18px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-    }
-    .court-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1px solid #334155;
-      padding-bottom: 8px;
-      margin-bottom: 12px;
-    }
-    .tb-badge {
-      background: var(--tb);
-      color: #451a03;
-      font-size: 0.72rem;
-      font-weight: 800;
-      padding: 2px 7px;
-      border-radius: 4px;
-      margin-left: 6px;
-    }
-    .team-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin: 10px 0;
-      font-size: 1.05rem;
-    }
-    .team-names { flex: 1; font-weight: 600; }
     .scores { display: flex; gap: 8px; font-family: monospace; font-size: 1.3rem; }
-    .score-box {
-      background: #0f172a;
-      padding: 6px 10px;
-      border-radius: 6px;
-      min-width: 26px;
-      text-align: center;
-      user-select: none;
-    }
+    .score-box { background: #0f172a; padding: 6px 10px; border-radius: 6px; min-width: 26px; text-align: center; user-select: none; }
     .points { color: var(--accent); font-weight: bold; }
     .points.tb-active { color: var(--tb); }
-    .points.clickable {
-      cursor: pointer;
-      border: 1px solid #334155;
-      transition: transform 0.12s, border-color 0.15s, background 0.15s;
-    }
-    .points.clickable:hover {
-      border-color: var(--accent);
-      background: #16243b;
-      transform: translateY(-1px);
-    }
-    .points.clickable:active {
-      transform: translateY(0);
-    }
-    .score-controls {
-      margin-top: 14px;
-      padding-top: 14px;
-      border-top: 1px dashed #475569;
-    }
-    input[type="text"], input[type="password"] {
-      padding: 7px;
-      border-radius: 5px;
-      border: 1px solid #475569;
-      background: #0f172a;
-      color: white;
-    }
-    .name-inputs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 10px;
-    }
-    .name-inputs input {
-      width: calc(50% - 3px);
-      box-sizing: border-box;
-    }
-    .name-actions {
-      margin-top: 6px;
-    }
-    button {
-      background: #3b82f6;
-      color: white;
-      border: none;
-      padding: 8px 11px;
-      border-radius: 6px;
-      cursor: pointer;
-      font-weight: 600;
-      margin: 3px 2px;
-    }
+    .points.clickable { cursor: pointer; border: 1px solid #334155; transition: transform 0.12s, border-color 0.15s, background 0.15s; }
+    .points.clickable:hover { border-color: var(--accent); background: #16243b; transform: translateY(-1px); }
+    .points.clickable:active { transform: translateY(0); }
+    .score-controls { margin-top: 14px; padding-top: 14px; border-top: 1px dashed #475569; }
+    input[type="text"], input[type="password"] { padding: 7px; border-radius: 5px; border: 1px solid #475569; background: #0f172a; color: white; }
+    .name-inputs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .name-inputs input { width: calc(50% - 3px); box-sizing: border-box; }
+    .name-actions { margin-top: 6px; }
+    button { background: #3b82f6; color: white; border: none; padding: 8px 11px; border-radius: 6px; cursor: pointer; font-weight: 600; margin: 3px 2px; }
     button:hover { opacity: 0.92; }
     button.warn-btn { background: #f59e0b; color: #451a03; }
     button.tb-btn { background: #8b5cf6; color: white; }
     button.danger-btn { background: #ef4444; }
     button.secondary-btn { background: #475569; color: #f8fafc; }
-
-    /* Modal dialog for Admin Login */
-    .modal-backdrop {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(2, 6, 23, 0.75);
-      align-items: center;
-      justify-content: center;
-      z-index: 1000;
-      padding: 16px;
-    }
-    .modal-backdrop.open {
-      display: flex;
-    }
-    .modal-card {
-      background: var(--card);
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 20px;
-      width: 100%;
-      max-width: 340px;
-      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
-    }
-    .modal-card h3 {
-      margin: 0 0 8px;
-    }
-    .modal-card p {
-      margin: 0 0 14px;
-      color: var(--muted);
-      font-size: 0.88rem;
-    }
-    .modal-card input[type="password"] {
-      width: 100%;
-      box-sizing: border-box;
-      margin-bottom: 12px;
-    }
-    .modal-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 8px;
-    }
-
-    .pred-box {
-      background: #0f172a;
-      padding: 12px;
-      border-radius: 8px;
-      margin-top: 14px;
-      font-size: 0.9rem;
-    }
-    .bar-bg {
-      background: #334155;
-      height: 10px;
-      border-radius: 5px;
-      overflow: hidden;
-      margin: 8px 0;
-    }
-    .bar-fill {
-      background: var(--accent);
-      height: 100%;
-      transition: width 0.3s;
-    }
-    .pred-list {
-      max-height: 90px;
-      overflow-y: auto;
-      margin-top: 8px;
-      border-top: 1px solid #1e293b;
-      padding-top: 6px;
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
+    .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.75); align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+    .modal-backdrop.open { display: flex; }
+    .modal-card { background: var(--card); border: 1px solid #334155; border-radius: 12px; padding: 20px; width: 100%; max-width: 340px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); }
+    .modal-card h3 { margin: 0 0 8px; }
+    .modal-card p { margin: 0 0 14px; color: var(--muted); font-size: 0.88rem; }
+    .modal-card input[type="password"] { width: 100%; box-sizing: border-box; margin-bottom: 12px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .pred-box { background: #0f172a; padding: 12px; border-radius: 8px; margin-top: 14px; font-size: 0.9rem; }
+    .bar-bg { background: #334155; height: 10px; border-radius: 5px; overflow: hidden; margin: 8px 0; }
+    .bar-fill { background: var(--accent); height: 100%; transition: width 0.3s; }
+    .pred-list { max-height: 90px; overflow-y: auto; margin-top: 8px; border-top: 1px solid #1e293b; padding-top: 6px; font-size: 0.82rem; color: var(--muted); }
     .pred-entry { display: flex; justify-content: space-between; padding: 2px 0; }
-    /* Match history styles commented out for now
-    .history { max-width: 1250px; margin: 35px auto 0; }
-    .history-meta {
-      margin-top: 12px;
-      padding-top: 10px;
-      border-top: 1px dashed #475569;
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 8px;
-      font-size: 0.92rem;
-    }
-    .tb-tag {
-      color: var(--tb);
-      font-weight: 700;
-    }
-    */
   </style>
 </head>
 <body>
   <h1>🎾 Live 3-Court Tennis Scoreboard</h1>
-
   <div class="top-bar">
     <span id="role-badge" class="status-pill">Viewer Mode (Read-Only)</span>
     <button id="admin-login-btn" onclick="openPinModal()">Admin Login</button>
     <button id="admin-logout-btn" class="secondary-btn" onclick="logoutAdmin()" style="display:none;">Logout</button>
   </div>
 
-  <!-- Admin PIN Dialog -->
   <div id="pin-modal" class="modal-backdrop" onclick="if (event.target === this) closePinModal()">
     <div class="modal-card">
       <h3>🔐 Admin Login</h3>
       <p>Enter the Admin PIN to enable score &amp; player editing.</p>
-      <input
-        type="password"
-        id="pin-modal-input"
-        placeholder="Enter Admin PIN"
-        onkeydown="if (event.key === 'Enter') submitPinLogin()"
-      >
+      <input type="password" id="pin-modal-input" placeholder="Enter Admin PIN" onkeydown="if (event.key === 'Enter') submitPinLogin()">
       <div class="modal-actions">
         <button class="secondary-btn" onclick="closePinModal()">Cancel</button>
         <button onclick="submitPinLogin()">Unlock Edit</button>
@@ -266,13 +82,6 @@
   </div>
 
   <div class="grid" id="courts-container">Loading live scores...</div>
-
-  <!-- Match history section commented out for now
-  <div class="history">
-    <h2>📜 Saved Match History</h2>
-    <div id="history-list" class="grid"><p style="color:var(--muted); text-align:center; grid-column: 1 / -1;">No saved matches yet.</p></div>
-  </div>
-  -->
 
   <script>
     const socket = io();
@@ -286,7 +95,6 @@
       const badge = document.getElementById('role-badge');
       const loginBtn = document.getElementById('admin-login-btn');
       const logoutBtn = document.getElementById('admin-logout-btn');
-
       if (isAdmin) {
         badge.textContent = 'Admin Mode (Editing Enabled)';
         badge.classList.add('admin-active');
@@ -315,30 +123,16 @@
 
     window.submitPinLogin = async () => {
       const pin = document.getElementById('pin-modal-input').value.trim();
-      if (!pin) {
-        alert('Please enter the Admin PIN');
-        return;
-      }
-
+      if (!pin) { alert('Please enter the Admin PIN'); return; }
       try {
         const res = await fetch('/api/verify-pin', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-admin-pin': pin
-          }
+          headers: { 'Content-Type': 'application/json', 'x-admin-pin': pin }
         });
-        if (!res.ok) {
-          alert('Invalid Admin PIN');
-          return;
-        }
+        if (!res.ok) { alert('Invalid Admin PIN'); return; }
       } catch {
-        if (pin !== '1234') {
-          alert('Invalid Admin PIN');
-          return;
-        }
+        if (pin !== '1234') { alert('Invalid Admin PIN'); return; }
       }
-
       adminPin = pin;
       isAdmin = true;
       sessionStorage.setItem('adminPin', adminPin);
@@ -354,19 +148,10 @@
     };
 
     async function api(url, body = {}, needsPin = true) {
-      if (needsPin && !isAdmin) {
-        openPinModal();
-        return false;
-      }
+      if (needsPin && !isAdmin) { openPinModal(); return false; }
       const headers = { 'Content-Type': 'application/json' };
       if (needsPin && adminPin) headers['x-admin-pin'] = adminPin;
-
-      const res = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body)
-      });
-
+      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
       if (res.status === 401) {
         isAdmin = false;
         adminPin = '';
@@ -375,7 +160,6 @@
         openPinModal();
         return false;
       }
-
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         alert(err.error || `Request failed (${res.status})`);
@@ -384,51 +168,40 @@
       return true;
     }
 
-    /* Match history helpers commented out for now
-    function getTiebreakScoreText(court) {
-      if (!court || !Array.isArray(court.pts)) return '0-0 (None)';
-      const hasTbPoints = court.pts[0] > 0 || court.pts[1] > 0;
-      if (court.is_tiebreak || hasTbPoints) {
-        return `${court.pts[0]}-${court.pts[1]}`;
-      }
-      const stack = Array.isArray(court.history_stack) ? court.history_stack : [];
-      const lastTb = [...stack].reverse().find(s => s && s.is_tiebreak && Array.isArray(s.pts));
-      if (lastTb) {
-        return `${lastTb.pts[0]}-${lastTb.pts[1]}`;
-      }
-      return '0-0 (None)';
-    }
-
-    function splitPairScore(val, fallback = ['0', '0']) {
-      if (!val || typeof val !== 'string') return fallback;
-      const parts = val.split('-');
-      return parts.length === 2 ? [parts[0].trim(), parts[1].trim()] : fallback;
-    }
-    */
-
     function applyPointLocally(court, teamIdx) {
       const prevSets = [...court.sets];
       const prevGames = [...court.games];
       const prevPts = [...court.pts];
       const prevTiebreak = Boolean(court.is_tiebreak);
+      const prevServer = court.server === 1 ? 1 : 0;
+      const prevTbStartServer = court.tb_start_server === 1 ? 1 : 0;
 
       const other = teamIdx === 0 ? 1 : 0;
       const sets = [...prevSets];
       const games = [...prevGames];
       const pts = [...prevPts];
       let isTiebreak = prevTiebreak;
+      let server = prevServer;
+      let tbStartServer = prevTbStartServer;
 
       const stack = Array.isArray(court.history_stack) ? [...court.history_stack] : [];
       stack.push({
         sets: prevSets,
         games: prevGames,
         pts: prevPts,
-        is_tiebreak: prevTiebreak
+        is_tiebreak: prevTiebreak,
+        server: prevServer,
+        tb_start_server: prevTbStartServer
       });
       if (stack.length > 30) stack.shift();
 
       if (isTiebreak) {
+        if ((prevPts[0] + prevPts[1]) === 0) {
+          tbStartServer = prevServer;
+        }
         pts[teamIdx]++;
+        const totalTbPointsAfter = pts[0] + pts[1];
+
         if (pts[teamIdx] >= 7 && pts[teamIdx] - pts[other] >= 2) {
           sets[teamIdx]++;
           games[0] = 0;
@@ -436,6 +209,9 @@
           pts[0] = 0;
           pts[1] = 0;
           isTiebreak = false;
+          server = tbStartServer === 0 ? 1 : 0;
+        } else if (totalTbPointsAfter % 2 === 1) {
+          server = server === 0 ? 1 : 0;
         }
       } else {
         const pA = pts[teamIdx];
@@ -444,15 +220,16 @@
           pts[0] = 0;
           pts[1] = 0;
           games[teamIdx]++;
+          server = server === 0 ? 1 : 0;
           if (games[teamIdx] >= 6 && games[teamIdx] - games[other] >= 2) {
             sets[teamIdx]++;
             games[0] = 0;
             games[1] = 0;
           } else if (games[0] === 6 && games[1] === 6) {
             isTiebreak = true;
+            tbStartServer = server;
           }
         };
-
         if (pA === 3 && pB < 3) winGame();
         else if (pA === 3 && pB === 3) pts[teamIdx] = 4;
         else if (pA === 3 && pB === 4) pts[other] = 3;
@@ -464,35 +241,53 @@
       court.games = games;
       court.pts = pts;
       court.is_tiebreak = isTiebreak;
+      court.server = server;
+      court.tb_start_server = tbStartServer;
       court.history_stack = stack;
     }
 
     window.handlePointBoxClick = async (id, teamIdx) => {
-      if (!isAdmin) {
-        openPinModal();
-        return;
-      }
+      if (!isAdmin) { openPinModal(); return; }
       const court = latestCourts.find(c => c.id === id);
       if (!court) return;
-
       const snapshot = {
         sets: [...court.sets],
         games: [...court.games],
         pts: [...court.pts],
         is_tiebreak: Boolean(court.is_tiebreak),
+        server: court.server === 1 ? 1 : 0,
+        tb_start_server: court.tb_start_server === 1 ? 1 : 0,
         history_stack: Array.isArray(court.history_stack) ? [...court.history_stack] : []
       };
-
       applyPointLocally(court, teamIdx);
       renderCourts();
-
       const ok = await api(`/api/courts/${id}/point`, { teamIdx });
       if (!ok) {
         court.sets = snapshot.sets;
         court.games = snapshot.games;
         court.pts = snapshot.pts;
         court.is_tiebreak = snapshot.is_tiebreak;
+        court.server = snapshot.server;
+        court.tb_start_server = snapshot.tb_start_server;
         court.history_stack = snapshot.history_stack;
+        renderCourts();
+      }
+    };
+
+    window.toggleServer = async (id) => {
+      if (!isAdmin) { openPinModal(); return; }
+      const court = latestCourts.find(c => c.id === id);
+      if (!court) return;
+      const prevServer = court.server === 1 ? 1 : 0;
+      const nextServer = prevServer === 0 ? 1 : 0;
+      court.server = nextServer;
+      if (court.is_tiebreak && (court.pts[0] + court.pts[1]) === 0) {
+        court.tb_start_server = nextServer;
+      }
+      renderCourts();
+      const ok = await api(`/api/courts/${id}/server`, { server: nextServer });
+      if (!ok) {
+        court.server = prevServer;
         renderCourts();
       }
     };
@@ -500,22 +295,14 @@
     window.toggleTiebreak = (id) => api(`/api/courts/${id}/tiebreak`);
     window.undoPoint = (id) => api(`/api/courts/${id}/undo`);
     window.resetCourt = (id) => {
-      if (!isAdmin) {
-        openPinModal();
-        return;
-      }
+      if (!isAdmin) { openPinModal(); return; }
       if (confirm(`Reset all scores and predictions on Court ${id}?`)) {
         api(`/api/courts/${id}/reset`);
       }
     };
     window.saveMatch = (id) => {
-      if (!isAdmin) {
-        openPinModal();
-        return;
-      }
-      api(`/api/courts/${id}/save`).then(ok => {
-        if (ok) alert(`Court ${id} match saved!`);
-      });
+      if (!isAdmin) { openPinModal(); return; }
+      api(`/api/courts/${id}/save`).then(ok => { if (ok) alert(`Court ${id} match saved!`); });
     };
     window.updateNames = (id) => {
       api(`/api/courts/${id}/names`, {
@@ -526,32 +313,17 @@
       });
     };
     window.resetPlayerNames = (id) => {
-      if (!isAdmin) {
-        openPinModal();
-        return;
-      }
+      if (!isAdmin) { openPinModal(); return; }
       document.getElementById(`c${id}-t1p1`).value = '';
       document.getElementById(`c${id}-t1p2`).value = '';
       document.getElementById(`c${id}-t2p1`).value = '';
       document.getElementById(`c${id}-t2p2`).value = '';
-      api(`/api/courts/${id}/names`, {
-        t1p1: '',
-        t1p2: '',
-        t2p1: '',
-        t2p2: ''
-      });
+      api(`/api/courts/${id}/names`, { t1p1: '', t1p2: '', t2p1: '', t2p2: '' });
     };
     window.submitPrediction = (id) => {
       const nameEl = document.getElementById(`pred-name-${id}`);
       const probEl = document.getElementById(`pred-slider-${id}`);
-      api(
-        `/api/courts/${id}/predict`,
-        {
-          predictor_name: nameEl.value.trim() || 'Anonymous',
-          team1_prob: probEl.value
-        },
-        false
-      );
+      api(`/api/courts/${id}/predict`, { predictor_name: nameEl.value.trim() || 'Anonymous', team1_prob: probEl.value }, false);
       nameEl.value = '';
     };
 
@@ -560,10 +332,9 @@
       if (!Array.isArray(latestCourts) || latestCourts.length === 0) return;
 
       container.innerHTML = latestCourts.map(c => {
+        const activeServer = c.server === 1 ? 1 : 0;
         const cPreds = latestPredictions.filter(p => p.court_id === c.id);
-        const avgA = cPreds.length
-          ? Math.round(cPreds.reduce((s, p) => s + p.team1_prob, 0) / cPreds.length)
-          : 50;
+        const avgA = cPreds.length ? Math.round(cPreds.reduce((s, p) => s + p.team1_prob, 0) / cPreds.length) : 50;
         const avgB = 100 - avgA;
         const pt1Display = c.is_tiebreak ? c.pts[0] : (POINT_SEQ[c.pts[0]] ?? c.pts[0]);
         const pt2Display = c.is_tiebreak ? c.pts[1] : (POINT_SEQ[c.pts[1]] ?? c.pts[1]);
@@ -580,8 +351,11 @@
               <span style="font-size:0.8rem; color:var(--accent);">● LIVE</span>
             </div>
 
-            <div class="team-row">
-              <div class="team-names">${c.t1p1} / ${c.t1p2}</div>
+            <div class="team-row ${activeServer === 0 ? 'serving' : ''}">
+              <div class="team-names">
+                ${activeServer === 0 ? '<span class="serve-dot" title="Serving"></span>' : ''}
+                ${c.t1p1} / ${c.t1p2}
+              </div>
               <div class="scores">
                 <div class="score-box" title="Sets">${c.sets[0]}</div>
                 <div class="score-box" title="Games">${c.games[0]}</div>
@@ -589,8 +363,11 @@
               </div>
             </div>
 
-            <div class="team-row">
-              <div class="team-names">${c.t2p1} / ${c.t2p2}</div>
+            <div class="team-row ${activeServer === 1 ? 'serving' : ''}">
+              <div class="team-names">
+                ${activeServer === 1 ? '<span class="serve-dot" title="Serving"></span>' : ''}
+                ${c.t2p1} / ${c.t2p2}
+              </div>
               <div class="scores">
                 <div class="score-box" title="Sets">${c.sets[1]}</div>
                 <div class="score-box" title="Games">${c.games[1]}</div>
@@ -601,12 +378,12 @@
             ${isAdmin ? `
               <div class="score-controls">
                 <div>
+                  <button class="secondary-btn" onclick="toggleServer(${c.id})">🎾 Switch Server</button>
                   <button class="warn-btn" onclick="undoPoint(${c.id})">↩ Undo</button>
                   <button class="tb-btn" onclick="toggleTiebreak(${c.id})">${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}</button>
                   <button onclick="saveMatch(${c.id})">Save Match</button>
                   <button class="danger-btn" onclick="resetCourt(${c.id})">Reset Score</button>
                 </div>
-
                 <div class="name-inputs">
                   <input type="text" id="c${c.id}-t1p1" placeholder="T1 Player 1" value="${c.t1p1 || ''}">
                   <input type="text" id="c${c.id}-t1p2" placeholder="T1 Player 2" value="${c.t1p2 || ''}">
@@ -632,14 +409,12 @@
                   <button onclick="submitPrediction(${c.id})">Vote</button>
                 </div>
                 <div class="pred-list">
-                  ${cPreds.length === 0
-                    ? '<div>No individual predictions yet.</div>'
-                    : cPreds.map(p => `
-                      <div class="pred-entry">
-                        <span><strong>${p.predictor_name}</strong></span>
-                        <span>T1: ${p.team1_prob}% | T2: ${100 - p.team1_prob}%</span>
-                      </div>
-                    `).join('')}
+                  ${cPreds.length === 0 ? '<div>No individual predictions yet.</div>' : cPreds.map(p => `
+                    <div class="pred-entry">
+                      <span><strong>${p.predictor_name}</strong></span>
+                      <span>T1: ${p.team1_prob}% | T2: ${100 - p.team1_prob}%</span>
+                    </div>
+                  `).join('')}
                 </div>
               </div>
             `}
