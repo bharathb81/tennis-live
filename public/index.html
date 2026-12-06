@@ -18,11 +18,12 @@
     .tb-badge { background: var(--tb); color: #451a03; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
     .deuce-badge { background: #38bdf8; color: #082f49; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
     .team-row { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; font-size: 1.05rem; gap: 8px; }
-    .team-names { flex: 1; font-weight: 600; color: var(--muted); transition: color 0.15s; }
+    .team-names { flex: 1; font-weight: 600; color: var(--muted); transition: color 0.15s; min-width: 0; }
     .team-row.serving .team-names { color: #ffffff; }
     .serve-slot {
       width: 14px;
       min-width: 14px;
+      flex: 0 0 14px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -36,14 +37,44 @@
       background: var(--accent);
       box-shadow: 0 0 8px var(--accent);
     }
-    .scores { display: flex; gap: 6px; font-family: monospace; font-size: 1.25rem; align-items: center; }
-    .score-box { background: #0f172a; padding: 6px 9px; border-radius: 6px; min-width: 26px; text-align: center; user-select: none; box-sizing: border-box; }
-    .score-box.set-box { width: 34px; min-width: 34px; padding: 6px 0; font-size: 1.05rem; border: 1px solid #334155; color: var(--muted); }
+    .scores { display: flex; gap: 6px; font-family: monospace; font-size: 1.25rem; align-items: center; flex-shrink: 0; }
+    .score-box {
+      background: #0f172a;
+      padding: 6px 0;
+      border-radius: 6px;
+      text-align: center;
+      user-select: none;
+      box-sizing: border-box;
+      flex-shrink: 0;
+    }
+    .score-box.set-box {
+      width: 34px;
+      min-width: 34px;
+      font-size: 1.05rem;
+      border: 1px solid #334155;
+      color: var(--muted);
+    }
     .score-box.set-box.set-active { color: var(--text); border-color: #475569; }
     .score-box.set-box.set-won { background: rgba(16, 185, 129, 0.25); border-color: var(--accent); color: #ecfdf5; font-weight: 800; }
-    .game-divider { width: 2px; height: 28px; background: #475569; border-radius: 2px; margin: 0 2px; }
+    .score-box.game-box {
+      width: 38px;
+      min-width: 38px;
+    }
+    .score-box.points {
+      width: 42px;
+      min-width: 42px;
+      color: var(--accent);
+      font-weight: bold;
+    }
+    .game-divider {
+      width: 2px;
+      height: 28px;
+      flex: 0 0 2px;
+      background: #475569;
+      border-radius: 2px;
+      margin: 0 2px;
+    }
     .tb-mini { font-size: 0.68rem; line-height: 1; vertical-align: super; margin-left: 1px; opacity: 0.9; font-weight: 700; }
-    .points { color: var(--accent); font-weight: bold; }
     .points.tb-active { color: var(--tb); }
     .points.clickable { cursor: pointer; border: 1px solid #334155; transition: transform 0.12s, border-color 0.15s, background 0.15s; }
     .points.clickable:hover { border-color: var(--accent); background: #16243b; transform: translateY(-1px); }
@@ -459,7 +490,7 @@
                   <span class="serve-slot">${activeServer === 0 ? '<span class="serve-dot" title="Serving"></span>' : ''}</span>
                   ${renderSetBoxes(c, 0)}
                   <span class="game-divider" aria-hidden="true"></span>
-                  <div class="score-box" title="Current Games">${c.games[0]}</div>
+                  <div class="score-box game-box" title="Current Games">${c.games[0]}</div>
                   <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" onclick="handlePointBoxClick(${c.id}, 0)" title="${pointBoxTitle}">${pt1Display}</div>
                 </div>
               </div>
@@ -470,7 +501,7 @@
                   <span class="serve-slot">${activeServer === 1 ? '<span class="serve-dot" title="Serving"></span>' : ''}</span>
                   ${renderSetBoxes(c, 1)}
                   <span class="game-divider" aria-hidden="true"></span>
-                  <div class="score-box" title="Current Games">${c.games[1]}</div>
+                  <div class="score-box game-box" title="Current Games">${c.games[1]}</div>
                   <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" onclick="handlePointBoxClick(${c.id}, 1)" title="${pointBoxTitle}">${pt2Display}</div>
                 </div>
               </div>
