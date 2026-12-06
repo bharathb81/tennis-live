@@ -30,8 +30,11 @@
       margin-right: 8px;
       vertical-align: middle;
     }
-    .scores { display: flex; gap: 8px; font-family: monospace; font-size: 1.3rem; }
-    .score-box { background: #0f172a; padding: 6px 10px; border-radius: 6px; min-width: 26px; text-align: center; user-select: none; }
+    .scores { display: flex; gap: 6px; font-family: monospace; font-size: 1.25rem; align-items: center; }
+    .score-box { background: #0f172a; padding: 6px 9px; border-radius: 6px; min-width: 24px; text-align: center; user-select: none; }
+    .score-box.set-box { min-width: 20px; padding: 6px 7px; font-size: 1.05rem; border: 1px solid #334155; color: var(--muted); }
+    .score-box.set-box.set-active { color: var(--text); border-color: #475569; }
+    .score-box.set-box.set-won { background: rgba(16, 185, 129, 0.25); border-color: var(--accent); color: #ecfdf5; font-weight: 800; }
     .points { color: var(--accent); font-weight: bold; }
     .points.tb-active { color: var(--tb); }
     .points.clickable { cursor: pointer; border: 1px solid #334155; transition: transform 0.12s, border-color 0.15s, background 0.15s; }
@@ -169,6 +172,26 @@
       return true;
     }
 
+    function cloneSetHistory(setHistory) {
+      return Array.isArray(setHistory)
+        ? setHistory.map(entry => ({
+            games: Array.isArray(entry.games) ? [...entry.games] : [0, 0],
+            winner: entry.winner === 1 ? 1 : 0
+          }))
+        : [];
+    }
+
+    function appendCompletedSet(setHistory, finalGames, winnerIdx) {
+      const next = cloneSetHistory(setHistory);
+      if (next.length < 3) {
+        next.push({
+          games: [finalGames[0] || 0, finalGames[1] || 0],
+          winner: winnerIdx === 1 ? 1 : 0
+        });
+      }
+      return next;
+    }
+
     function applyPointLocally(court, teamIdx) {
       const prevSets = [...court.sets];
       const prevGames = [...court.games];
@@ -177,15 +200,17 @@
       const prevServer = court.server === 1 ? 1 : 0;
       const prevTbStartServer = court.tb_start_server === 1 ? 1 : 0;
       const prevDeuceCount = court.deuce_count || 0;
+      const prevSetHistory = cloneSetHistory(court.set_history);
 
       const other = teamIdx === 0 ? 1 : 0;
       const sets = [...prevSets];
-      const games = [...prevGames];
-      const pts = [...prevPts];
+      let games = [...prevGames];
+      let pts = [...prevPts];
       let isTiebreak = prevTiebreak;
       let server = prevServer;
       let tbStartServer = prevTbStartServer;
       let deuceCount = prevDeuceCount;
+      let setHistory = cloneSetHistory(prevSetHistory);
 
       const stack = Array.isArray(court.history_stack) ? [...court.history_stack] : [];
       stack.push({
@@ -195,7 +220,8 @@
         is_tiebreak: prevTiebreak,
         server: prevServer,
         tb_start_server: prevTbStartServer,
-        deuce_count: prevDeuceCount
+        deuce_count: prevDeuceCount,
+        set_history: prevSetHistory
       });
       if (stack.length > 30) stack.shift();
 
@@ -208,11 +234,12 @@
         const totalTbPointsAfter = pts[0] + pts[1];
 
         if (pts[teamIdx] >= 7 && pts[teamIdx] - pts[other] >= 2) {
+          const completedGames = [games[0], games[1]];
+          completedGames[teamIdx]++;
           sets[teamIdx]++;
-          games[0] = 0;
-          games[1] = 0;
-          pts[0] = 0;
-          pts[1] = 0;
+          setHistory = appendCompletedSet(setHistory, completedGames, teamIdx);
+          games = [0, 0];
+          pts = [0, 0];
           isTiebreak = false;
           server = tbStartServer === 0 ? 1 : 0;
         } else if (totalTbPointsAfter % 2 === 1) {
@@ -222,15 +249,15 @@
         const pA = pts[teamIdx];
         const pB = pts[other];
         const winGame = () => {
-          pts[0] = 0;
-          pts[1] = 0;
+          pts = [0, 0];
           deuceCount = 0;
           games[teamIdx]++;
           server = server === 0 ? 1 : 0;
           if (games[teamIdx] >= 6 && games[teamIdx] - games[other] >= 2) {
+            const completedGames = [...games];
             sets[teamIdx]++;
-            games[0] = 0;
-            games[1] = 0;
+            setHistory = appendCompletedSet(setHistory, completedGames, teamIdx);
+            games = [0, 0];
           } else if (games[0] === 6 && games[1] === 6) {
             isTiebreak = true;
             tbStartServer = server;
@@ -260,6 +287,7 @@
       court.server = server;
       court.tb_start_server = tbStartServer;
       court.deuce_count = deuceCount;
+      court.set_history = setHistory;
       court.history_stack = stack;
     }
 
@@ -275,6 +303,7 @@
         server: court.server === 1 ? 1 : 0,
         tb_start_server: court.tb_start_server === 1 ? 1 : 0,
         deuce_count: court.deuce_count || 0,
+        set_history: cloneSetHistory(court.set_history),
         history_stack: Array.isArray(court.history_stack) ? [...court.history_stack] : []
       };
       applyPointLocally(court, teamIdx);
@@ -288,6 +317,7 @@
         court.server = snapshot.server;
         court.tb_start_server = snapshot.tb_start_server;
         court.deuce_count = snapshot.deuce_count;
+        court.set_history = snapshot.set_history;
         court.history_stack = snapshot.history_stack;
         renderCourts();
       }
@@ -346,6 +376,25 @@
       nameEl.value = '';
     };
 
+    function renderSetBoxes(court, teamIdx) {
+      const history = cloneSetHistory(court.set_history);
+      const activeSetIndex = history.length;
+
+      return [0, 1, 2].map((setIdx) => {
+        if (setIdx < history.length) {
+          const entry = history[setIdx];
+          const gamesVal = entry.games?.[teamIdx] ?? 0;
+          const wonSet = entry.winner === teamIdx;
+          return `<div class="score-box set-box ${wonSet ? 'set-won' : ''}" title="Set ${setIdx + 1} (${wonSet ? 'Won' : 'Lost'})">${gamesVal}</div>`;
+        }
+        if (setIdx === activeSetIndex) {
+          const liveGames = court.games?.[teamIdx] ?? 0;
+          return `<div class="score-box set-box set-active" title="Set ${setIdx + 1} (In Progress)">${liveGames}</div>`;
+        }
+        return `<div class="score-box set-box" title="Set ${setIdx + 1} (Upcoming)">0</div>`;
+      }).join('');
+    }
+
     function renderCourts() {
       const container = document.getElementById('courts-container');
       if (!Array.isArray(latestCourts) || latestCourts.length === 0) return;
@@ -381,8 +430,8 @@
                 ${c.t1p1} / ${c.t1p2}
               </div>
               <div class="scores">
-                <div class="score-box" title="Sets">${c.sets[0]}</div>
-                <div class="score-box" title="Games">${c.games[0]}</div>
+                ${renderSetBoxes(c, 0)}
+                <div class="score-box" title="Current Games">${c.games[0]}</div>
                 <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" onclick="handlePointBoxClick(${c.id}, 0)" title="${pointBoxTitle}">${pt1Display}</div>
               </div>
             </div>
@@ -393,8 +442,8 @@
                 ${c.t2p1} / ${c.t2p2}
               </div>
               <div class="scores">
-                <div class="score-box" title="Sets">${c.sets[1]}</div>
-                <div class="score-box" title="Games">${c.games[1]}</div>
+                ${renderSetBoxes(c, 1)}
+                <div class="score-box" title="Current Games">${c.games[1]}</div>
                 <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" onclick="handlePointBoxClick(${c.id}, 1)" title="${pointBoxTitle}">${pt2Display}</div>
               </div>
             </div>
