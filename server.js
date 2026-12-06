@@ -220,7 +220,4 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
     deuce_count: prevDeuceCount,
     set_history: prevSetHistory
   });
-  if (stack.length > 30) stack.shift();
-
-  const other = teamIdx === 0 ? 1 : 0;
-  let sets = [...prevSets];
+  if (stack.length > 30)
