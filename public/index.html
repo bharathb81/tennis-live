@@ -16,6 +16,7 @@
     .card { background: var(--card); border-radius: 12px; padding: 18px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3); }
     .court-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 8px; margin-bottom: 12px; }
     .tb-badge { background: var(--tb); color: #451a03; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
+    .deuce-badge { background: #38bdf8; color: #082f49; font-size: 0.72rem; font-weight: 800; padding: 2px 7px; border-radius: 4px; margin-left: 6px; }
     .team-row { display: flex; justify-content: space-between; align-items: center; margin: 10px 0; font-size: 1.05rem; }
     .team-names { flex: 1; font-weight: 600; color: var(--muted); transition: color 0.15s; }
     .team-row.serving .team-names { color: #ffffff; }
@@ -175,6 +176,7 @@
       const prevTiebreak = Boolean(court.is_tiebreak);
       const prevServer = court.server === 1 ? 1 : 0;
       const prevTbStartServer = court.tb_start_server === 1 ? 1 : 0;
+      const prevDeuceCount = court.deuce_count || 0;
 
       const other = teamIdx === 0 ? 1 : 0;
       const sets = [...prevSets];
@@ -183,6 +185,7 @@
       let isTiebreak = prevTiebreak;
       let server = prevServer;
       let tbStartServer = prevTbStartServer;
+      let deuceCount = prevDeuceCount;
 
       const stack = Array.isArray(court.history_stack) ? [...court.history_stack] : [];
       stack.push({
@@ -191,11 +194,13 @@
         pts: prevPts,
         is_tiebreak: prevTiebreak,
         server: prevServer,
-        tb_start_server: prevTbStartServer
+        tb_start_server: prevTbStartServer,
+        deuce_count: prevDeuceCount
       });
       if (stack.length > 30) stack.shift();
 
       if (isTiebreak) {
+        deuceCount = 0;
         if ((prevPts[0] + prevPts[1]) === 0) {
           tbStartServer = prevServer;
         }
@@ -219,6 +224,7 @@
         const winGame = () => {
           pts[0] = 0;
           pts[1] = 0;
+          deuceCount = 0;
           games[teamIdx]++;
           server = server === 0 ? 1 : 0;
           if (games[teamIdx] >= 6 && games[teamIdx] - games[other] >= 2) {
@@ -230,11 +236,21 @@
             tbStartServer = server;
           }
         };
-        if (pA === 3 && pB < 3) winGame();
-        else if (pA === 3 && pB === 3) pts[teamIdx] = 4;
-        else if (pA === 3 && pB === 4) pts[other] = 3;
-        else if (pA === 4) winGame();
-        else pts[teamIdx]++;
+        if (pA === 3 && pB < 3) {
+          winGame();
+        } else if (pA === 3 && pB === 3) {
+          pts[teamIdx] = 4;
+        } else if (pA === 3 && pB === 4) {
+          pts[other] = 3;
+          deuceCount++;
+        } else if (pA === 4) {
+          winGame();
+        } else {
+          pts[teamIdx]++;
+          if (pts[0] === 3 && pts[1] === 3) {
+            deuceCount++;
+          }
+        }
       }
 
       court.sets = sets;
@@ -243,6 +259,7 @@
       court.is_tiebreak = isTiebreak;
       court.server = server;
       court.tb_start_server = tbStartServer;
+      court.deuce_count = deuceCount;
       court.history_stack = stack;
     }
 
@@ -257,6 +274,7 @@
         is_tiebreak: Boolean(court.is_tiebreak),
         server: court.server === 1 ? 1 : 0,
         tb_start_server: court.tb_start_server === 1 ? 1 : 0,
+        deuce_count: court.deuce_count || 0,
         history_stack: Array.isArray(court.history_stack) ? [...court.history_stack] : []
       };
       applyPointLocally(court, teamIdx);
@@ -269,6 +287,7 @@
         court.is_tiebreak = snapshot.is_tiebreak;
         court.server = snapshot.server;
         court.tb_start_server = snapshot.tb_start_server;
+        court.deuce_count = snapshot.deuce_count;
         court.history_stack = snapshot.history_stack;
         renderCourts();
       }
@@ -333,6 +352,10 @@
 
       container.innerHTML = latestCourts.map(c => {
         const activeServer = c.server === 1 ? 1 : 0;
+        const isDeuce = !c.is_tiebreak && c.pts[0] === 3 && c.pts[1] === 3;
+        const deuceNum = c.deuce_count || 1;
+        const deuceLabel = deuceNum > 1 ? `DEUCE #${deuceNum}` : 'DEUCE';
+
         const cPreds = latestPredictions.filter(p => p.court_id === c.id);
         const avgA = cPreds.length ? Math.round(cPreds.reduce((s, p) => s + p.team1_prob, 0) / cPreds.length) : 50;
         const avgB = 100 - avgA;
@@ -347,6 +370,7 @@
               <div>
                 <strong>COURT ${c.id}</strong>
                 ${c.is_tiebreak ? '<span class="tb-badge">7-PT TIEBREAK</span>' : ''}
+                ${isDeuce ? `<span class="deuce-badge">${deuceLabel}</span>` : ''}
               </div>
               <span style="font-size:0.8rem; color:var(--accent);">● LIVE</span>
             </div>
