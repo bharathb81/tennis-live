@@ -31,7 +31,16 @@ function normalizeServer(val) {
 }
 
 function normalizeSetHistory(val) {
-  return Array.isArray(val) ? val : [];
+  if (Array.isArray(val)) return val;
+  if (typeof val === 'string') {
+    try {
+      const parsed = JSON.parse(val);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
 }
 
 function recordCompletedSet(setHistory, finalGames, winnerIdx, tbPts = null) {
@@ -110,18 +119,34 @@ async function getFullState() {
 }
 
 async function broadcastState() {
-  io.emit('state_update', await getFullState());
+  try {
+    io.emit('state_update', await getFullState());
+  } catch (err) {
+    console.error('Broadcast error:', err);
+  }
 }
 
 io.on('connection', async (socket) => {
-  socket.emit('state_update', await getFullState());
+  try {
+    socket.emit('state_update', await getFullState());
+  } catch (err) {
+    console.error('Initial socket state error:', err);
+  }
+});
+
+app.get('/api/state', async (req, res) => {
+  try {
+    res.json(await getFullState());
+  } catch (err) {
+    console.error('GET /api/state error:', err);
+    res.status(500).json({ error: 'Failed to load state' });
+  }
 });
 
 app.post('/api/verify-pin', requirePin, (req, res) => {
   res.json({ ok: true });
 });
 
-// Manual Server Toggle / Override
 app.post('/api/courts/:id/server', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
@@ -162,7 +187,6 @@ app.post('/api/courts/:id/server', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Add Point (+1) with Automatic Server Rotation, Deuce Tracking, Set History & 7-Point Tiebreak at 6-6
 app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { teamIdx } = req.body;
@@ -267,7 +291,6 @@ app.post('/api/courts/:id/point', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Toggle 7-Point Tiebreak Mode Manually
 app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
@@ -301,7 +324,6 @@ app.post('/api/courts/:id/tiebreak', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Undo Last Point, Server Switch, or Mode Switch
 app.post('/api/courts/:id/undo', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
@@ -331,7 +353,6 @@ app.post('/api/courts/:id/undo', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Reset Court Score & Predictions
 app.post('/api/courts/:id/reset', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   await pool.query('DELETE FROM predictions WHERE court_id = $1', [courtId]);
@@ -343,7 +364,6 @@ app.post('/api/courts/:id/reset', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Update Doubles Player Names
 app.post('/api/courts/:id/names', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { t1p1, t1p2, t2p1, t2p2 } = req.body;
@@ -355,7 +375,6 @@ app.post('/api/courts/:id/names', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Save Match to History
 app.post('/api/courts/:id/save', requirePin, async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { rows } = await pool.query('SELECT * FROM courts WHERE id = $1', [courtId]);
@@ -368,7 +387,6 @@ app.post('/api/courts/:id/save', requirePin, async (req, res) => {
   res.sendStatus(200);
 });
 
-// Public Audience Prediction Endpoint
 app.post('/api/courts/:id/predict', async (req, res) => {
   const courtId = parseInt(req.params.id, 10);
   const { predictor_name, team1_prob } = req.body;
@@ -385,4 +403,7 @@ initDB()
   .then(() => {
     server.listen(PORT, () => console.log(`Server live on port ${PORT}`));
   })
-  .catch((err) => console.error('DB Init Error:', err));
+  .catch((err) => {
+    console.error('DB Init Error:', err);
+    server.listen(PORT, () => console.log(`Server started without DB on port ${PORT}`));
+  });
