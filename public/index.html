@@ -31,10 +31,12 @@
       vertical-align: middle;
     }
     .scores { display: flex; gap: 6px; font-family: monospace; font-size: 1.25rem; align-items: center; }
-    .score-box { background: #0f172a; padding: 6px 9px; border-radius: 6px; min-width: 24px; text-align: center; user-select: none; }
-    .score-box.set-box { min-width: 20px; padding: 6px 7px; font-size: 1.05rem; border: 1px solid #334155; color: var(--muted); }
+    .score-box { background: #0f172a; padding: 6px 9px; border-radius: 6px; min-width: 26px; text-align: center; user-select: none; box-sizing: border-box; }
+    .score-box.set-box { width: 34px; min-width: 34px; padding: 6px 0; font-size: 1.05rem; border: 1px solid #334155; color: var(--muted); }
     .score-box.set-box.set-active { color: var(--text); border-color: #475569; }
     .score-box.set-box.set-won { background: rgba(16, 185, 129, 0.25); border-color: var(--accent); color: #ecfdf5; font-weight: 800; }
+    .game-divider { width: 2px; height: 28px; background: #475569; border-radius: 2px; margin: 0 2px; }
+    .tb-mini { font-size: 0.68rem; line-height: 1; vertical-align: super; margin-left: 1px; opacity: 0.9; font-weight: 700; }
     .points { color: var(--accent); font-weight: bold; }
     .points.tb-active { color: var(--tb); }
     .points.clickable { cursor: pointer; border: 1px solid #334155; transition: transform 0.12s, border-color 0.15s, background 0.15s; }
@@ -176,17 +178,19 @@
       return Array.isArray(setHistory)
         ? setHistory.map(entry => ({
             games: Array.isArray(entry.games) ? [...entry.games] : [0, 0],
-            winner: entry.winner === 1 ? 1 : 0
+            winner: entry.winner === 1 ? 1 : 0,
+            tbPts: Array.isArray(entry.tbPts) ? [...entry.tbPts] : null
           }))
         : [];
     }
 
-    function appendCompletedSet(setHistory, finalGames, winnerIdx) {
+    function appendCompletedSet(setHistory, finalGames, winnerIdx, tbPts = null) {
       const next = cloneSetHistory(setHistory);
       if (next.length < 3) {
         next.push({
           games: [finalGames[0] || 0, finalGames[1] || 0],
-          winner: winnerIdx === 1 ? 1 : 0
+          winner: winnerIdx === 1 ? 1 : 0,
+          tbPts: Array.isArray(tbPts) ? [tbPts[0] || 0, tbPts[1] || 0] : null
         });
       }
       return next;
@@ -237,7 +241,7 @@
           const completedGames = [games[0], games[1]];
           completedGames[teamIdx]++;
           sets[teamIdx]++;
-          setHistory = appendCompletedSet(setHistory, completedGames, teamIdx);
+          setHistory = appendCompletedSet(setHistory, completedGames, teamIdx, [...pts]);
           games = [0, 0];
           pts = [0, 0];
           isTiebreak = false;
@@ -385,7 +389,9 @@
           const entry = history[setIdx];
           const gamesVal = entry.games?.[teamIdx] ?? 0;
           const wonSet = entry.winner === teamIdx;
-          return `<div class="score-box set-box ${wonSet ? 'set-won' : ''}" title="Set ${setIdx + 1} (${wonSet ? 'Won' : 'Lost'})">${gamesVal}</div>`;
+          const tbVal = Array.isArray(entry.tbPts) ? entry.tbPts[teamIdx] : null;
+          const tbSub = tbVal !== null && tbVal !== undefined ? `<span class="tb-mini">${tbVal}</span>` : '';
+          return `<div class="score-box set-box ${wonSet ? 'set-won' : ''}" title="Set ${setIdx + 1} (${wonSet ? 'Won' : 'Lost'})">${gamesVal}${tbSub}</div>`;
         }
         if (setIdx === activeSetIndex) {
           const liveGames = court.games?.[teamIdx] ?? 0;
@@ -408,8 +414,8 @@
         const cPreds = latestPredictions.filter(p => p.court_id === c.id);
         const avgA = cPreds.length ? Math.round(cPreds.reduce((s, p) => s + p.team1_prob, 0) / cPreds.length) : 50;
         const avgB = 100 - avgA;
-        const pt1Display = c.is_tiebreak ? c.pts[0] : (POINT_SEQ[c.pts[0]] ?? c.pts[0]);
-        const pt2Display = c.is_tiebreak ? c.pts[1] : (POINT_SEQ[c.pts[1]] ?? c.pts[1]);
+        const pt1Display = c.is_tiebreak ? `<span style="font-size:0.95rem;">${c.pts[0]}</span>` : (POINT_SEQ[c.pts[0]] ?? c.pts[0]);
+        const pt2Display = c.is_tiebreak ? `<span style="font-size:0.95rem;">${c.pts[1]}</span>` : (POINT_SEQ[c.pts[1]] ?? c.pts[1]);
         const pointBoxClass = isAdmin ? 'score-box points clickable' : 'score-box points';
         const pointBoxTitle = isAdmin ? 'Click to add +1 point' : 'Points';
 
@@ -431,6 +437,7 @@
               </div>
               <div class="scores">
                 ${renderSetBoxes(c, 0)}
+                <span class="game-divider" aria-hidden="true"></span>
                 <div class="score-box" title="Current Games">${c.games[0]}</div>
                 <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" onclick="handlePointBoxClick(${c.id}, 0)" title="${pointBoxTitle}">${pt1Display}</div>
               </div>
@@ -443,6 +450,7 @@
               </div>
               <div class="scores">
                 ${renderSetBoxes(c, 1)}
+                <span class="game-divider" aria-hidden="true"></span>
                 <div class="score-box" title="Current Games">${c.games[1]}</div>
                 <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" onclick="handlePointBoxClick(${c.id}, 1)" title="${pointBoxTitle}">${pt2Display}</div>
               </div>
