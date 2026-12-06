@@ -52,9 +52,9 @@
       flex-shrink: 0;
     }
     .score-box.set-box {
-      width: 38px;
-      min-width: 38px;
-      font-size: 1.25rem;
+      width: 34px;
+      min-width: 34px;
+      font-size: 1.05rem;
       border: 1px solid #334155;
       color: var(--muted);
     }
@@ -136,41 +136,98 @@
   <div class="grid" id="courts-container">Loading live scores...</div>
 
   <script>
+    const socket = io();
     const POINT_SEQ = ["0", "15", "30", "40", "AD"];
-    const DEFAULT_COURTS = [1, 2, 3].map(id => ({
-      id,
-      t1p1: 'Player 1A',
-      t1p2: 'Player 1B',
-      t2p1: 'Player 2A',
-      t2p2: 'Player 2B',
-      sets: [0, 0],
-      games: [0, 0],
-      pts: [0, 0],
-      is_tiebreak: false,
-      server: 0,
-      tb_start_server: 0,
-      deuce_count: 0,
-      set_history: [],
-      history_stack: []
-    }));
-
-    let socket = null;
-    try {
-      if (typeof io === 'function') {
-        socket = io({ timeout: 5000, reconnectionDelay: 1000 });
-      }
-    } catch (err) {
-      console.error('Socket init error:', err);
-    }
-
-    let latestCourts = DEFAULT_COURTS;
+    let latestCourts = [];
     let latestPredictions = [];
-    let hasSyncedState = false;
     let adminPin = sessionStorage.getItem('adminPin') || '';
     let isAdmin = Boolean(adminPin);
 
     function ensureArr(val, fallback) {
       return Array.isArray(val) ? val : fallback;
+    }
+
+    function isMatchCompleted(court) {
+      const history = cloneSetHistory(court.set_history);
+      const sets = ensureArr(court.sets, [0, 0]);
+      return history.length >= 3 || (sets[0] + sets[1]) >= 3;
+    }
+
+    function syncAdminUI() {
+      const badge = document.getElementById('role-badge');
+      const loginBtn = document.getElementById('admin-login-btn');
+      const logoutBtn = document.getElementById('admin-logout-btn');
+      if (isAdmin) {
+        badge.textContent = 'Admin Mode (Editing Enabled)';
+        badge.classList.add('admin-active');
+        loginBtn.textContent = 'Admin Logged In';
+        logoutBtn.style.display = 'inline-block';
+      } else {
+        badge.textContent = 'Viewer Mode (Read-Only)';
+        badge.classList.remove('admin-active');
+        loginBtn.textContent = 'Admin Login';
+        logoutBtn.style.display = 'none';
+      }
+      renderCourts();
+    }
+
+    window.openPinModal = () => {
+      const modal = document.getElementById('pin-modal');
+      const input = document.getElementById('pin-modal-input');
+      input.value = '';
+      modal.classList.add('open');
+      setTimeout(() => input.focus(), 20);
+    };
+
+    window.closePinModal = () => {
+      document.getElementById('pin-modal').classList.remove('open');
+    };
+
+    window.submitPinLogin = async () => {
+      const pin = document.getElementById('pin-modal-input').value.trim();
+      if (!pin) { alert('Please enter the Admin PIN'); return; }
+      try {
+        const res = await fetch('/api/verify-pin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-admin-pin': pin }
+        });
+        if (!res.ok) { alert('Invalid Admin PIN'); return; }
+      } catch {
+        if (pin !== '1234') { alert('Invalid Admin PIN'); return; }
+      }
+      adminPin = pin;
+      isAdmin = true;
+      sessionStorage.setItem('adminPin', adminPin);
+      closePinModal();
+      syncAdminUI();
+    };
+
+    window.logoutAdmin = () => {
+      adminPin = '';
+      isAdmin = false;
+      sessionStorage.removeItem('adminPin');
+      syncAdminUI();
+    };
+
+    async function api(url, body = {}, needsPin = true) {
+      if (needsPin && !isAdmin) { openPinModal(); return false; }
+      const headers = { 'Content-Type': 'application/json' };
+      if (needsPin && adminPin) headers['x-admin-pin'] = adminPin;
+      const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+      if (res.status === 401) {
+        isAdmin = false;
+        adminPin = '';
+        sessionStorage.removeItem('adminPin');
+        syncAdminUI();
+        openPinModal();
+        return false;
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        alert(err.error || `Request failed (${res.status})`);
+        return false;
+      }
+      return true;
     }
 
     function cloneSetHistory(setHistory) {
@@ -182,4 +239,388 @@
         ? parsed.map(entry => ({
             games: Array.isArray(entry.games) ? [...entry.games] : [0, 0],
             winner: entry.winner === 1 ? 1 : 0,
-            tbPts: Array.isArray(entry.tbPts
+            tbPts: Array.isArray(entry.tbPts) ? [...entry.tbPts] : null
+          }))
+        : [];
+    }
+
+    function appendCompletedSet(setHistory, finalGames, winnerIdx, tbPts = null) {
+      const next = cloneSetHistory(setHistory);
+      if (next.length < 3) {
+        next.push({
+          games: [finalGames[0] || 0, finalGames[1] || 0],
+          winner: winnerIdx === 1 ? 1 : 0,
+          tbPts: Array.isArray(tbPts) ? [tbPts[0] || 0, tbPts[1] || 0] : null
+        });
+      }
+      return next;
+    }
+
+    function applyPointLocally(court, teamIdx) {
+      if (isMatchCompleted(court)) return;
+
+      const prevSets = [...ensureArr(court.sets, [0, 0])];
+      const prevGames = [...ensureArr(court.games, [0, 0])];
+      const prevPts = [...ensureArr(court.pts, [0, 0])];
+      const prevTiebreak = Boolean(court.is_tiebreak);
+      const prevServer = court.server === 1 ? 1 : 0;
+      const prevTbStartServer = court.tb_start_server === 1 ? 1 : 0;
+      const prevDeuceCount = court.deuce_count || 0;
+      const prevSetHistory = cloneSetHistory(court.set_history);
+
+      const other = teamIdx === 0 ? 1 : 0;
+      const sets = [...prevSets];
+      let games = [...prevGames];
+      let pts = [...prevPts];
+      let isTiebreak = prevTiebreak;
+      let server = prevServer;
+      let tbStartServer = prevTbStartServer;
+      let deuceCount = prevDeuceCount;
+      let setHistory = cloneSetHistory(prevSetHistory);
+
+      const stack = Array.isArray(court.history_stack) ? [...court.history_stack] : [];
+      stack.push({
+        sets: prevSets,
+        games: prevGames,
+        pts: prevPts,
+        is_tiebreak: prevTiebreak,
+        server: prevServer,
+        tb_start_server: prevTbStartServer,
+        deuce_count: prevDeuceCount,
+        set_history: prevSetHistory
+      });
+      if (stack.length > 30) stack.shift();
+
+      if (isTiebreak) {
+        deuceCount = 0;
+        if ((prevPts[0] + prevPts[1]) === 0) {
+          tbStartServer = prevServer;
+        }
+        pts[teamIdx]++;
+        const totalTbPointsAfter = pts[0] + pts[1];
+
+        if (pts[teamIdx] >= 7 && pts[teamIdx] - pts[other] >= 2) {
+          const completedGames = [games[0], games[1]];
+          completedGames[teamIdx]++;
+          sets[teamIdx]++;
+          setHistory = appendCompletedSet(setHistory, completedGames, teamIdx, [...pts]);
+          games = [0, 0];
+          pts = [0, 0];
+          isTiebreak = false;
+          server = tbStartServer === 0 ? 1 : 0;
+        } else if (totalTbPointsAfter % 2 === 1) {
+          server = server === 0 ? 1 : 0;
+        }
+      } else {
+        const pA = pts[teamIdx];
+        const pB = pts[other];
+        const winGame = () => {
+          pts = [0, 0];
+          deuceCount = 0;
+          games[teamIdx]++;
+          server = server === 0 ? 1 : 0;
+          if (games[teamIdx] >= 6 && games[teamIdx] - games[other] >= 2) {
+            const completedGames = [...games];
+            sets[teamIdx]++;
+            setHistory = appendCompletedSet(setHistory, completedGames, teamIdx);
+            games = [0, 0];
+          } else if (games[0] === 6 && games[1] === 6) {
+            isTiebreak = true;
+            tbStartServer = server;
+          }
+        };
+        if (pA === 3 && pB < 3) {
+          winGame();
+        } else if (pA === 3 && pB === 3) {
+          pts[teamIdx] = 4;
+        } else if (pA === 3 && pB === 4) {
+          pts[other] = 3;
+          deuceCount++;
+        } else if (pA === 4) {
+          winGame();
+        } else {
+          pts[teamIdx]++;
+          if (pts[0] === 3 && pts[1] === 3) {
+            deuceCount++;
+          }
+        }
+      }
+
+      court.sets = sets;
+      court.games = games;
+      court.pts = pts;
+      court.is_tiebreak = isTiebreak;
+      court.server = server;
+      court.tb_start_server = tbStartServer;
+      court.deuce_count = deuceCount;
+      court.set_history = setHistory;
+      court.history_stack = stack;
+    }
+
+    window.handlePointBoxClick = async (id, teamIdx) => {
+      if (!isAdmin) { openPinModal(); return; }
+      const court = latestCourts.find(c => c.id === id);
+      if (!court || isMatchCompleted(court)) return;
+      const snapshot = {
+        sets: [...ensureArr(court.sets, [0, 0])],
+        games: [...ensureArr(court.games, [0, 0])],
+        pts: [...ensureArr(court.pts, [0, 0])],
+        is_tiebreak: Boolean(court.is_tiebreak),
+        server: court.server === 1 ? 1 : 0,
+        tb_start_server: court.tb_start_server === 1 ? 1 : 0,
+        deuce_count: court.deuce_count || 0,
+        set_history: cloneSetHistory(court.set_history),
+        history_stack: Array.isArray(court.history_stack) ? [...court.history_stack] : []
+      };
+      applyPointLocally(court, teamIdx);
+      renderCourts();
+      const ok = await api(`/api/courts/${id}/point`, { teamIdx });
+      if (!ok) {
+        court.sets = snapshot.sets;
+        court.games = snapshot.games;
+        court.pts = snapshot.pts;
+        court.is_tiebreak = snapshot.is_tiebreak;
+        court.server = snapshot.server;
+        court.tb_start_server = snapshot.tb_start_server;
+        court.deuce_count = snapshot.deuce_count;
+        court.set_history = snapshot.set_history;
+        court.history_stack = snapshot.history_stack;
+        renderCourts();
+      }
+    };
+
+    window.toggleServer = async (id) => {
+      if (!isAdmin) { openPinModal(); return; }
+      const court = latestCourts.find(c => c.id === id);
+      if (!court) return;
+      const pts = ensureArr(court.pts, [0, 0]);
+      const prevServer = court.server === 1 ? 1 : 0;
+      const nextServer = prevServer === 0 ? 1 : 0;
+      court.server = nextServer;
+      if (court.is_tiebreak && (pts[0] + pts[1]) === 0) {
+        court.tb_start_server = nextServer;
+      }
+      renderCourts();
+      const ok = await api(`/api/courts/${id}/server`, { server: nextServer });
+      if (!ok) {
+        court.server = prevServer;
+        renderCourts();
+      }
+    };
+
+    window.toggleTiebreak = (id) => api(`/api/courts/${id}/tiebreak`);
+    window.undoPoint = (id) => api(`/api/courts/${id}/undo`);
+    window.resetCourt = (id) => {
+      if (!isAdmin) { openPinModal(); return; }
+      if (confirm(`Reset all scores and predictions on Court ${id}?`)) {
+        api(`/api/courts/${id}/reset`);
+      }
+    };
+    window.saveMatch = (id) => {
+      if (!isAdmin) { openPinModal(); return; }
+      api(`/api/courts/${id}/save`).then(ok => { if (ok) alert(`Court ${id} match saved!`); });
+    };
+    window.updateNames = (id) => {
+      api(`/api/courts/${id}/names`, {
+        t1p1: document.getElementById(`c${id}-t1p1`).value,
+        t1p2: document.getElementById(`c${id}-t1p2`).value,
+        t2p1: document.getElementById(`c${id}-t2p1`).value,
+        t2p2: document.getElementById(`c${id}-t2p2`).value
+      });
+    };
+    window.resetPlayerNames = (id) => {
+      if (!isAdmin) { openPinModal(); return; }
+      document.getElementById(`c${id}-t1p1`).value = '';
+      document.getElementById(`c${id}-t1p2`).value = '';
+      document.getElementById(`c${id}-t2p1`).value = '';
+      document.getElementById(`c${id}-t2p2`).value = '';
+      api(`/api/courts/${id}/names`, { t1p1: '', t1p2: '', t2p1: '', t2p2: '' });
+    };
+    window.submitPrediction = (id) => {
+      const nameEl = document.getElementById(`pred-name-${id}`);
+      const probEl = document.getElementById(`pred-slider-${id}`);
+      api(`/api/courts/${id}/predict`, { predictor_name: nameEl.value.trim() || 'Anonymous', team1_prob: probEl.value }, false);
+      nameEl.value = '';
+    };
+
+    function renderTeamNames(p1, p2) {
+      const first = p1 || 'Player A';
+      const second = p2 || 'Player B';
+      return `
+        <div class="team-names">
+          <span class="player-first">${first} <span class="player-delim">|</span></span>
+          <span class="player-second">${second}</span>
+        </div>
+      `;
+    }
+
+    function renderSetBoxes(court, teamIdx) {
+      const history = cloneSetHistory(court.set_history);
+      const activeSetIndex = history.length;
+      const games = ensureArr(court.games, [0, 0]);
+
+      return [0, 1, 2].map((setIdx) => {
+        if (setIdx < history.length) {
+          const entry = history[setIdx];
+          const gamesVal = entry.games?.[teamIdx] ?? 0;
+          const wonSet = entry.winner === teamIdx;
+          const tbVal = Array.isArray(entry.tbPts) ? entry.tbPts[teamIdx] : null;
+          const tbSub = tbVal !== null && tbVal !== undefined ? `<span class="tb-mini">${tbVal}</span>` : '';
+          return `<div class="score-box set-box ${wonSet ? 'set-won' : ''}" title="Set ${setIdx + 1} (${wonSet ? 'Won' : 'Lost'})">${gamesVal}${tbSub}</div>`;
+        }
+        if (setIdx === activeSetIndex) {
+          const liveGames = games[teamIdx] ?? 0;
+          return `<div class="score-box set-box set-active" title="Set ${setIdx + 1} (In Progress)">${liveGames}</div>`;
+        }
+        return `<div class="score-box set-box" title="Set ${setIdx + 1} (Upcoming)">0</div>`;
+      }).join('');
+    }
+
+    function renderCourts() {
+      const container = document.getElementById('courts-container');
+      if (!Array.isArray(latestCourts) || latestCourts.length === 0) return;
+
+      try {
+        container.innerHTML = latestCourts.map(rawCourt => {
+          const c = {
+            ...rawCourt,
+            sets: ensureArr(rawCourt.sets, [0, 0]),
+            games: ensureArr(rawCourt.games, [0, 0]),
+            pts: ensureArr(rawCourt.pts, [0, 0])
+          };
+          const completed = isMatchCompleted(c);
+          const activeServer = c.server === 1 ? 1 : 0;
+          const isDeuce = !completed && !c.is_tiebreak && c.pts[0] === 3 && c.pts[1] === 3;
+          const deuceNum = c.deuce_count || 1;
+          const deuceLabel = deuceNum > 1 ? `DEUCE #${deuceNum}` : 'DEUCE';
+
+          const cPreds = latestPredictions.filter(p => p.court_id === c.id);
+          const avgA = cPreds.length ? Math.round(cPreds.reduce((s, p) => s + p.team1_prob, 0) / cPreds.length) : 50;
+          const avgB = 100 - avgA;
+          const pt1Display = c.is_tiebreak ? `<span style="font-size:0.95rem;">${c.pts[0]}</span>` : (POINT_SEQ[c.pts[0]] ?? c.pts[0]);
+          const pt2Display = c.is_tiebreak ? `<span style="font-size:0.95rem;">${c.pts[1]}</span>` : (POINT_SEQ[c.pts[1]] ?? c.pts[1]);
+          const pointBoxClass = completed
+            ? 'score-box points disabled'
+            : (isAdmin ? 'score-box points clickable' : 'score-box points');
+          const pointBoxTitle = completed
+            ? '3 sets completed — scoring locked'
+            : (isAdmin ? 'Click to add +1 point' : 'Points');
+          const pt1ClickAttr = completed ? '' : `onclick="handlePointBoxClick(${c.id}, 0)"`;
+          const pt2ClickAttr = completed ? '' : `onclick="handlePointBoxClick(${c.id}, 1)"`;
+
+          return `
+            <div class="card">
+              <div class="court-header">
+                <div>
+                  <strong>COURT ${c.id}</strong>
+                  ${completed ? '<span class="final-badge">3 SETS DONE</span>' : ''}
+                  ${!completed && c.is_tiebreak ? '<span class="tb-badge">7-PT TIEBREAK</span>' : ''}
+                  ${isDeuce ? `<span class="deuce-badge">${deuceLabel}</span>` : ''}
+                </div>
+                <span style="font-size:0.8rem; color:var(--accent);">● LIVE</span>
+              </div>
+
+              <div class="team-row ${activeServer === 0 ? 'serving' : ''}">
+                ${renderTeamNames(c.t1p1, c.t1p2)}
+                <div class="scores">
+                  <span class="serve-slot">${activeServer === 0 ? '<span class="serve-dot" title="Serving"></span>' : ''}</span>
+                  ${renderSetBoxes(c, 0)}
+                  <span class="game-divider" aria-hidden="true"></span>
+                  <div class="score-box game-box" title="Current Games">${c.games[0]}</div>
+                  <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" ${pt1ClickAttr} title="${pointBoxTitle}">${pt1Display}</div>
+                </div>
+              </div>
+
+              <div class="team-row ${activeServer === 1 ? 'serving' : ''}">
+                ${renderTeamNames(c.t2p1, c.t2p2)}
+                <div class="scores">
+                  <span class="serve-slot">${activeServer === 1 ? '<span class="serve-dot" title="Serving"></span>' : ''}</span>
+                  ${renderSetBoxes(c, 1)}
+                  <span class="game-divider" aria-hidden="true"></span>
+                  <div class="score-box game-box" title="Current Games">${c.games[1]}</div>
+                  <div class="${pointBoxClass} ${c.is_tiebreak ? 'tb-active' : ''}" ${pt2ClickAttr} title="${pointBoxTitle}">${pt2Display}</div>
+                </div>
+              </div>
+
+              ${isAdmin ? `
+                <div class="score-controls">
+                  <div>
+                    <button class="secondary-btn" onclick="toggleServer(${c.id})">🎾 Switch Server</button>
+                    <button class="warn-btn" onclick="undoPoint(${c.id})">↩ Undo</button>
+                    <button class="tb-btn" onclick="toggleTiebreak(${c.id})">${c.is_tiebreak ? 'Exit Tiebreak' : '7-Pt Tiebreak'}</button>
+                    <button onclick="saveMatch(${c.id})">Save Match</button>
+                    <button class="danger-btn" onclick="resetCourt(${c.id})">Reset Score</button>
+                  </div>
+                  <div class="name-inputs">
+                    <input type="text" id="c${c.id}-t1p1" placeholder="T1 Player 1" value="${c.t1p1 || ''}">
+                    <input type="text" id="c${c.id}-t1p2" placeholder="T1 Player 2" value="${c.t1p2 || ''}">
+                    <input type="text" id="c${c.id}-t2p1" placeholder="T2 Player 1" value="${c.t2p1 || ''}">
+                    <input type="text" id="c${c.id}-t2p2" placeholder="T2 Player 2" value="${c.t2p2 || ''}">
+                  </div>
+                  <div class="name-actions">
+                    <button onclick="updateNames(${c.id})">Update Player Names</button>
+                    <button class="secondary-btn" onclick="resetPlayerNames(${c.id})">Reset Player Names</button>
+                  </div>
+                </div>
+              ` : `
+                <div class="pred-box">
+                  <div style="display:flex; justify-content:space-between;">
+                    <span>Team 1 Prob: <strong>${avgA}%</strong></span>
+                    <span>Team 2: <strong>${avgB}%</strong> (${cPreds.length} votes)</span>
+                  </div>
+                  <div class="bar-bg"><div class="bar-fill" style="width:${avgA}%"></div></div>
+                  <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
+                    <input type="text" id="pred-name-${c.id}" placeholder="Your Name" style="width:105px;">
+                    <input type="range" id="pred-slider-${c.id}" min="0" max="100" value="50" style="flex:1;" oninput="document.getElementById('sval-${c.id}').innerText = this.value + '%'">
+                    <span id="sval-${c.id}" style="min-width:36px; align-self:center;">50%</span>
+                    <button onclick="submitPrediction(${c.id})">Vote</button>
+                  </div>
+                  <div class="pred-list">
+                    ${cPreds.length === 0 ? '<div>No individual predictions yet.</div>' : cPreds.map(p => `
+                      <div class="pred-entry">
+                        <span><strong>${p.predictor_name}</strong></span>
+                        <span>T1: ${p.team1_prob}% | T2: ${100 - p.team1_prob}%</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              `}
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        console.error('Render error:', err);
+        container.innerHTML = '<p style="text-align:center; color:#f87171;">Error rendering scoreboard. Check console logs.</p>';
+      }
+    }
+
+    async function loadInitialState() {
+      try {
+        const res = await fetch('/api/state');
+        if (!res.ok) return;
+        const data = await res.json();
+        latestCourts = Array.isArray(data.courts) ? data.courts : [];
+        latestPredictions = Array.isArray(data.predictions) ? data.predictions : [];
+        renderCourts();
+      } catch (err) {
+        console.error('Initial fetch failed:', err);
+      }
+    }
+
+    socket.on('state_update', ({ courts, predictions }) => {
+      latestCourts = Array.isArray(courts) ? courts : [];
+      latestPredictions = Array.isArray(predictions) ? predictions : [];
+      renderCourts();
+    });
+
+    socket.on('connect_error', () => {
+      if (latestCourts.length === 0) {
+        loadInitialState();
+      }
+    });
+
+    syncAdminUI();
+    loadInitialState();
+  </script>
+</body>
+</html>
